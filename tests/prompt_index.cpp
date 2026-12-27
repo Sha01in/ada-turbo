@@ -59,6 +59,15 @@ int main() {
     CHECK(full_range.propose(high, 2).tokens[0] == 0xffffffffu);
     PromptIndex tied({{0,1,2,3,4,6}, {0,1,2,3,4,7}});
     CHECK(tied.propose(query, 4).tokens[0] == 6);
+    // With only one probe the newest four-token match hides an older, longer one.
+    PromptIndex bounded({{0,1,2,3,4,7,1,2,3,4,8}});
+    p = bounded.propose(query, 1, 64, 1);
+    CHECK(p.matched == 4 && p.tokens[0] == 8);
+    p = bounded.propose(query, 1, 64, 2);
+    CHECK(p.matched == 5 && p.tokens[0] == 7);
+    PromptIndex per_view({{1,2,3,4,6}, {0,1,2,3,4,7}});
+    p = per_view.propose(query, 1, 64, 1);
+    CHECK(p.view == 1 && p.matched == 5 && p.tokens[0] == 7);
     // All views are shorter than the probe budget. Exhaustive comparison
     // covers collisions, short prompts, repeated IDs and partial drafts.
     for (int trial = 0; trial < 5000; ++trial) {

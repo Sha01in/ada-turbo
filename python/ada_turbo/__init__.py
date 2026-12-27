@@ -1,6 +1,7 @@
 """Build independent, tokenizer-specific prompt views for the native index."""
 from array import array
 from collections.abc import Callable, Iterable
+from io import StringIO
 import json
 from pathlib import Path
 import sys
@@ -14,7 +15,8 @@ def renderings(source: str, mode: str = "all") -> dict[str, str]:
     if mode in {"json", "all"}:
         views["json"] = json.dumps(source, ensure_ascii=False)[1:-1]
     if mode in {"diff", "all"}:
-        lines = source.splitlines(keepends=True)
+        # Unified diffs split at LF. Preserve CRs, form feeds and U+2028 as data.
+        lines = StringIO(source, newline="\n").readlines()
         for name, prefix in (("context", " "), ("delete", "-"), ("add", "+")):
             views[name] = "".join(prefix + line for line in lines)
     return views
