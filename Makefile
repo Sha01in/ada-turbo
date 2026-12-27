@@ -8,7 +8,7 @@ HEADERS := include/ada_turbo/prompt_index.hpp
 export PYTHONPATH := $(CURDIR)/python
 export OMP_NUM_THREADS := 2
 
-.PHONY: all check check-ftlc check-gcc check-gpu bench bench-gpu
+.PHONY: all check check-ftlc check-gcc check-gpu check-verify bench bench-gpu bench-verify
 
 all: $(BIN)/ada-ftlc $(BIN)/ada-gcc
 
@@ -42,6 +42,9 @@ check-gcc: $(BIN)/test-gcc-0 $(BIN)/test-gcc-3 $(BIN)/ada-gcc
 check-gpu:
 	$(PYTHON) tests/test_gpu.py -v
 
+check-verify: $(BIN)/ada-ftlc
+	$(PYTHON) tests/test_verification.py $(BIN)/ada-ftlc -v
+
 bench: all | results
 	$(PYTHON) benchmarks/cpu.py $(BIN)/ada-ftlc $(BIN)/ada-gcc > results/cpu.json.tmp
 	mv results/cpu.json.tmp results/cpu.json
@@ -49,3 +52,7 @@ bench: all | results
 bench-gpu: | results
 	$(PYTHON) benchmarks/gpu.py > results/gpu.json.tmp
 	mv results/gpu.json.tmp results/gpu.json
+
+bench-verify: | results
+	$(PYTHON) benchmarks/gpu.py --positions 1 4 8 16 17 > results/verify.json.tmp
+	mv results/verify.json.tmp results/verify.json

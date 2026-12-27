@@ -1,4 +1,4 @@
-"""Model-free batch-one CUDA graphs for packed INT4 and dense GEMV."""
+"""Model-free CUDA graphs for single-vector and multi-position projections."""
 import argparse
 import hashlib
 import json
@@ -60,29 +60,45 @@ def measure(graphs, count, rounds):
     return samples
 
 
-def benchmark(op, rows, cols, dtype, l2, rounds):
-    packed_bytes = rows * (cols // 2 + (cols // 128) * 2)
-    copies = math.ceil(2.5 * l2 / packed_bytes)
-    matrices = [sample(rows, cols, dtype) for _ in range(copies)]
-    x = torch.randn(cols, device="cuda", dtype=dtype)
-    actual = torch.empty(rows, device="cuda", dtype=dtype)
+def benchmark(op, matrices, x, rounds):
+    rows, cols = matrices[0][2].shape
+    copies = len(matrices)
+    dtype = x.dtype
+    positions = x.shape[0] if x.ndim == 2 else None
+    actual = torch.empty(*x.shape[:-1], rows, device="cuda", dtype=dtype)
     dense_result = torch.empty_like(actual)
     errors = {"packed": [], "dense": []}
+    if positions is not None:
+        serial = torch.empty_like(actual)
+        errors["serial"] = []
     if dtype == torch.bfloat16:
         errors["aten_int4"] = []
 
+    def project(dense, activations, out=None):
+        if positions is None:
+            return torch.mv(dense, activations, out=out)
+        return torch.mm(activations, dense.T, out=out)
+
     def aten_int4(other):
         weights, params = other
-        return torch._weight_int4pack_mm(x[None], weights, 128, params).view(-1)
+        return torch._weight_int4pack_mm(x.view(-1, cols), weights, 128, params).view_as(actual)
 
     def relative_error(output, reference):
         return (output.float() - reference).norm() / reference.norm()
 
     for packed, scale, dense, other in matrices:
         op(packed, scale, x, actual)
-        reference = torch.mv(dense.float(), x.float())
+        reference = project(dense.float(), x.float())
         errors["packed"].append(relative_error(actual, reference))
-        errors["dense"].append(relative_error(torch.mv(dense, x), reference))
+        errors["dense"].append(relative_error(project(dense, x), reference))
+        if positions is not None:
+            for pos in range(positions):
+                op(packed, scale, x[pos:pos+1], serial[pos:pos+1])
+            if not torch.equal(actual, serial):
+                raise AssertionError("Matrix projection changed with batch size")
+            for pos in range(positions):
+                op(packed, scale, x[pos], serial[pos])
+            errors["serial"].append(relative_error(serial, reference))
         if other is not None:
             errors["aten_int4"].append(relative_error(aten_int4(other), reference))
     worst = {key: torch.stack(values).max().item() for key, values in errors.items()}
@@ -90,7 +106,10 @@ def benchmark(op, rows, cols, dtype, l2, rounds):
     if not all(err < tolerance for err in worst.values()):
         raise AssertionError(f"Reference error exceeds {tolerance}: {worst}")
     result = {"rows": rows, "cols": cols, "dtype": str(dtype), "max_relative_l2_error": worst,
-              "packed_bytes_per_matrix": packed_bytes, "dense_bytes_per_matrix": dense.nbytes, "cases": {}}
+              "packed_bytes_per_matrix": packed.nbytes + scale.nbytes,
+              "dense_bytes_per_matrix": dense.nbytes, "cases": {}}
+    if positions is not None:
+        result["positions"] = positions
     for mode in ("reused", "rotating"):
         batch = matrices if mode == "rotating" else [matrices[0]] * copies
 
@@ -100,7 +119,13 @@ def benchmark(op, rows, cols, dtype, l2, rounds):
 
         def run_dense():
             for _, _, d, _ in batch:
-                torch.mv(d, x, out=dense_result)
+                project(d, x, out=dense_result)
+
+        def run_serial():
+            # Favor the vector baseline by keeping each matrix hot across positions.
+            for w, s, _, _ in batch:
+                for pos in range(positions):
+                    op(w, s, x[pos], serial[pos])
 
         outputs = {"packed": actual, "dense": dense_result}
 
@@ -110,11 +135,14 @@ def benchmark(op, rows, cols, dtype, l2, rounds):
 
         stream = torch.cuda.current_stream()
         graphs = {"packed": capture(run_packed, stream), "dense": capture(run_dense, stream)}
+        if positions is not None:
+            outputs["serial"] = serial
+            graphs["serial"] = capture(run_serial, stream)
         if dtype == torch.bfloat16:
             graphs["aten_int4"] = capture(run_aten, stream)
         timings = measure(graphs, copies, rounds)
         # Confirm that replay writes outputs and that both arms use the same final matrix.
-        final = torch.mv(batch[-1][2].float(), x.float())
+        final = project(batch[-1][2].float(), x.float())
         for key, out in outputs.items():
             out.fill_(float("nan"))
             graphs[key].replay()
@@ -122,10 +150,15 @@ def benchmark(op, rows, cols, dtype, l2, rounds):
                 raise AssertionError(f"Invalid graph output for {key}")
         medians = {k: statistics.median(v) for k, v in timings.items()}
         result["cases"][mode] = {
-            "distinct_matrices": copies if mode == "rotating" else 1, "launches_per_graph": copies,
+            "distinct_matrices": copies if mode == "rotating" else 1, "matrices_per_graph": copies,
             "median_us": medians, "dense_over_packed": medians["dense"] / medians["packed"],
             "samples_us": timings,
         }
+        if positions is None:
+            result["cases"][mode]["launches_per_graph"] = copies
+        else:
+            result["cases"][mode]["serial_over_packed"] = medians["serial"] / medians["packed"]
+            result["cases"][mode]["serial_launches_per_graph"] = copies * positions
         if "aten_int4" in medians:
             result["cases"][mode]["aten_over_packed"] = medians["aten_int4"] / medians["packed"]
     return result
@@ -134,13 +167,16 @@ def benchmark(op, rows, cols, dtype, l2, rounds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=60)
+    parser.add_argument("--positions", type=int, nargs="+", help="Use matrix inputs of these batch sizes")
     args = parser.parse_args()
     if args.rounds < 1:
         parser.error("--rounds must be positive")
+    if args.positions and min(args.positions) < 1:
+        parser.error("--positions must be positive")
     wall_start, cpu_start = time.perf_counter(), time.process_time()
     torch.manual_seed(771)
     torch.backends.cuda.matmul.allow_tf32 = False
-    dev = torch.cuda.get_device_properties(0)
+    dev = torch.cuda.get_device_properties(torch.cuda.current_device())
     source = Path(__file__).resolve().parents[1] / "cuda/w4a16.cu"
     report = {"device": dev.name, "sm_count": dev.multi_processor_count,
               "compute_capability": [dev.major, dev.minor], "l2_bytes": dev.L2_cache_size,
@@ -153,7 +189,15 @@ def main():
         with torch.cuda.stream(torch.cuda.Stream()):
             for dtype in (torch.float16, torch.bfloat16):
                 for rows, cols in [(4096, 4096), (8192, 4096), (4096, 8192)]:
-                    report["runs"].append(benchmark(op, rows, cols, dtype, dev.L2_cache_size, args.rounds))
+                    packed_bytes = rows * (cols // 2 + (cols // 128) * 2)
+                    copies = math.ceil(2.5 * dev.L2_cache_size / packed_bytes)
+                    matrices = [sample(rows, cols, dtype) for _ in range(copies)]
+                    # Every width sees the same matrices and the same prefix of X.
+                    x = torch.randn(max(args.positions or [1]), cols, device="cuda", dtype=dtype)
+                    for n in args.positions or [None]:
+                        batch = x[0] if n is None else x[:n]
+                        report["runs"].append(benchmark(op, matrices, batch, args.rounds))
+                    del matrices
     report["peak_torch_allocated_bytes"] = torch.cuda.max_memory_allocated()
     report["benchmark_wall_s"] = time.perf_counter() - wall_start
     report["benchmark_cpu_s"] = time.process_time() - cpu_start

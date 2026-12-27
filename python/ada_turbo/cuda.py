@@ -1,4 +1,4 @@
-"""Small NVRTC and CUDA driver binding for one inference kernel. Linux only."""
+"""NVRTC and CUDA driver binding for Ada INT4 projections. Linux only."""
 import ctypes as ct
 import ctypes.util
 from pathlib import Path
@@ -43,7 +43,10 @@ def _compile(source, arch):
 
 
 class W4A16:
-    """Single-device GEMV for offset-binary INT4 weights, group size 128."""
+    """Single-device vector or small matrix projection with 128-weight groups."""
+
+    _types = {torch.float16: "fp16", torch.bfloat16: "bf16"}
+    _widths = (8, 16, 24)
 
     def __init__(self, source: Path):
         torch.cuda.init()
@@ -58,10 +61,12 @@ class W4A16:
         image = _compile(source.read_bytes(), "sm_89")
         self._check(self.driver.cuModuleLoadData(ct.byref(self.module), image))
         try:
-            for dtype, name in ((torch.float16, b"w4a16_fp16"), (torch.bfloat16, b"w4a16_bf16")):
-                kernel = ct.c_void_p()
-                self._check(self.driver.cuModuleGetFunction(ct.byref(kernel), self.module, name))
-                self.kernels[dtype] = kernel
+            for dtype, suffix in self._types.items():
+                for width in (0, *self._widths):
+                    name = f"w4a16_{suffix}" + (f"_{width}" if width else "")
+                    kernel = ct.c_void_p()
+                    self._check(self.driver.cuModuleGetFunction(ct.byref(kernel), self.module, name.encode()))
+                    self.kernels[dtype, width] = kernel
         except Exception:
             self.close()
             raise
@@ -86,26 +91,39 @@ class W4A16:
         self.close()
 
     def __call__(self, weights, scales, x, out):
-        """Use the current stream. Keep the module alive through graph replay."""
+        """Project [K] to [N] or [positions, K] to [positions, N] on the current stream.
+
+        Matrix inputs use Tensor Cores, including when positions is one.
+        Keep the module and buffers alive through graph replay.
+        """
         if not self.module.value:
             raise RuntimeError("Kernel module is closed")
         if torch.cuda.current_device() != self.device.index:
             raise ValueError("Input and current CUDA device must match the module")
-        if weights.ndim != 2 or x.ndim != 1 or not x.numel() or x.numel() % 128:
-            raise ValueError("Expected a matrix and a nonempty vector in groups of 128")
-        rows, groups = weights.shape[0], x.numel() // 128
+        if weights.ndim != 2 or x.ndim not in (1, 2) or not x.numel() or x.shape[-1] % 128:
+            raise ValueError("Expected packed weights and a nonempty vector or matrix in groups of 128")
+        rows, groups = weights.shape[0], x.shape[-1] // 128
         if not rows or rows * groups * 32 > 2**31 - 1:
             raise ValueError("Packed matrix must fit signed 32-bit kernel indexing")
-        if x.dtype not in self.kernels:
+        if x.dtype not in self._types:
             raise ValueError("Activations must be FP16 or BF16")
-        specs = ((weights, torch.uint8, (rows, groups * 64), 2),
+        width, grid_y = 0, 1
+        rows_per_block, threads = 4, 128
+        if x.ndim == 2:
+            positions = x.shape[0]
+            width = next((w for w in self._widths if positions <= w), self._widths[-1])
+            grid_y = (positions + width - 1) // width
+            if grid_y > 65535:
+                raise ValueError("Too many positions for the CUDA grid's y dimension")
+            rows_per_block, threads = 16, 256
+        specs = ((weights, torch.uint8, (rows, groups * 64), 16 if width else 2),
                  (scales, x.dtype, (rows, groups), 2),
-                 (x, x.dtype, (groups * 128,), 8),
-                 (out, x.dtype, (rows,), 2))
+                 (x, x.dtype, x.shape, 16 if width else 8),
+                 (out, x.dtype, (*x.shape[:-1], rows), 2))
         for t, dtype, shape, alignment in specs:
             if (t.device != self.device or t.dtype != dtype or tuple(t.shape) != shape or
                     not t.is_contiguous() or t.is_neg() or t.data_ptr() % alignment):
-                raise ValueError(f"Expected aligned, contiguous {shape} {dtype} on {self.device}")
+                raise ValueError(f"Expected {alignment}-byte aligned, contiguous {shape} {dtype} on {self.device}")
             if t.requires_grad:
                 raise ValueError("W4A16 is inference-only. Pass detached tensors.")
         for t in (weights, scales, x):
@@ -114,11 +132,14 @@ class W4A16:
                 raise ValueError("Output must not overlap an input")
         args = [ct.c_void_p(t.data_ptr()) for t in (weights, scales, x, out)]
         args.extend((ct.c_int(rows), ct.c_int(groups)))
+        if width:
+            args.append(ct.c_int(positions))
         params = (ct.c_void_p * len(args))(*(ct.addressof(v) for v in args))
         stream = torch.cuda.current_stream(self.device)
         for tensor in (weights, scales, x, out):
             tensor.record_stream(stream)
-        self._check(self.driver.cuLaunchKernel(self.kernels[x.dtype], (rows + 3) // 4, 1, 1, 128, 1, 1,
-                                               0, ct.c_void_p(stream.cuda_stream), params, None))
+        grid_x = (rows + rows_per_block - 1) // rows_per_block
+        self._check(self.driver.cuLaunchKernel(self.kernels[x.dtype, width], grid_x, grid_y, 1,
+                                               threads, 1, 1, 0, ct.c_void_p(stream.cuda_stream), params, None))
         torch.autograd.graph.increment_version(out)
         return out
