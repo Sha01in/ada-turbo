@@ -1,0 +1,4 @@
+# Tested Linux x86-64 CUDA stack for the optional sm_89 benchmarks.
+# Keep these in an isolated environment. CPU checks use the standard library.
+torch==2.6.0
+nvidia-cuda-nvrtc-cu12==12.4.127

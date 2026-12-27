@@ -1,21 +1,32 @@
-"""Run with PYTHONPATH=python on an Ada GPU. No model downloads."""
+"""Run with Python on an Ada GPU. No model downloads."""
 from pathlib import Path
+import sys
+import tempfile
 import unittest
 
 import torch
 
-from ada_turbo.cuda import W4A16
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "python"))
+from ada_turbo.cuda import W4A16  # noqa: E402
 
 
-class GemvTests(unittest.TestCase):
+class ProjectionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         torch.manual_seed(4631)
-        cls.op = W4A16(Path(__file__).resolve().parents[1] / "cuda/w4a16.cu")
+        cls.op = W4A16(ROOT / "cuda/w4a16.cu")
 
     @classmethod
     def tearDownClass(cls):
         cls.op.close()
+
+    def test_compiler_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "invalid.cu"
+            source.write_text("#error invalid_projection_source\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "invalid_projection_source"):
+                W4A16(source)
 
     def test_reference(self):
         # Generate signed weights first. The CPU oracle never unpacks the GPU buffer.

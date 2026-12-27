@@ -4,11 +4,15 @@ import hashlib
 import json
 from pathlib import Path
 import platform
-import resource
 import subprocess
 import sys
 import tempfile
 import time
+
+try:
+    import resource
+except ImportError:  # Native Windows Python has no getrusage.
+    resource = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 from ada_turbo import renderings, write_ids, write_views  # noqa: E402
@@ -31,14 +35,17 @@ def traces():
 
 def run(binary, inputs):
     start = time.perf_counter()
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    before = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
     proc = subprocess.run([binary, *inputs], text=True, capture_output=True, timeout=90)
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
     if proc.returncode:
         raise RuntimeError(f"{binary} failed ({proc.returncode}): {proc.stderr}")
     row = json.loads(proc.stdout)
     row["process_wall_ms"] = round((time.perf_counter() - start) * 1000, 3)
-    row["process_cpu_ms"] = round((after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime) * 1000, 3)
+    row["process_cpu_ms"] = None
+    if before and after:
+        cpu_s = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+        row["process_cpu_ms"] = round(cpu_s * 1000, 3)
     return row
 
 
@@ -80,10 +87,12 @@ def main():
                             row["steps"] + row["accepted"] - row["tokens"] not in (0, 1)):
                         raise RuntimeError("Invalid replay accounting")
                     report["runs"].append(dict(binary=binary.name, task=name, mode=mode, **row))
-    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     report["benchmark_wall_s"] = time.perf_counter() - wall_start
-    report["benchmark_cpu_s"] = time.process_time() - cpu_start + usage.ru_utime + usage.ru_stime
-    report["max_child_rss_kib"] = usage.ru_maxrss
+    report["benchmark_cpu_s"] = report["max_child_rss_kib"] = None
+    if resource:
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+        report["benchmark_cpu_s"] = time.process_time() - cpu_start + usage.ru_utime + usage.ru_stime
+        report["max_child_rss_kib"] = usage.ru_maxrss // 1024 if sys.platform == "darwin" else usage.ru_maxrss
     print(json.dumps(report, indent=2))
 
 

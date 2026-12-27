@@ -4,13 +4,15 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import resource
 import statistics
+import sys
 import time
 
 import torch
 
-from ada_turbo.cuda import W4A16
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "python"))
+from ada_turbo.cuda import W4A16  # noqa: E402
 
 
 def sample(rows, cols, dtype):
@@ -169,6 +171,9 @@ def main():
     parser.add_argument("--rounds", type=int, default=60)
     parser.add_argument("--positions", type=int, nargs="+", help="Use matrix inputs of these batch sizes")
     args = parser.parse_args()
+    if not sys.platform.startswith("linux"):
+        parser.error("Use Linux or WSL2 for the CUDA benchmark")
+    import resource
     if args.rounds < 1:
         parser.error("--rounds must be positive")
     if args.positions and min(args.positions) < 1:
@@ -177,7 +182,7 @@ def main():
     torch.manual_seed(771)
     torch.backends.cuda.matmul.allow_tf32 = False
     dev = torch.cuda.get_device_properties(torch.cuda.current_device())
-    source = Path(__file__).resolve().parents[1] / "cuda/w4a16.cu"
+    source = ROOT / "cuda/w4a16.cu"
     report = {"device": dev.name, "sm_count": dev.multi_processor_count,
               "compute_capability": [dev.major, dev.minor], "l2_bytes": dev.L2_cache_size,
               "torch": torch.__version__, "cuda": torch.version.cuda, "rounds": args.rounds,

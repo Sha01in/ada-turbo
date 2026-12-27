@@ -74,8 +74,6 @@ def local_server(args):
                 "--spec-ngram-simple-size-m", "16"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
     env["LLAMA_API_KEY"] = key
-    if os.name == "nt":
-        env["LLAMA_CACHE"] = r"D:\Models\llama.cpp"
     start = time.perf_counter()
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=sys.stderr, env=env,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -138,35 +136,40 @@ def run_task(request, binary, name, source, instruction, expected):
     return row
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", required=True, type=Path, help="Local llama-server executable")
-    parser.add_argument("--model", required=True, type=Path, help="Local GGUF file on D: under Windows")
+    parser.add_argument("--model", required=True, type=Path, help="Path to an existing local GGUF file")
     parser.add_argument("--replay", type=Path, help="Optional native ada-ftlc or ada-gcc executable")
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--ngram", action="store_true", help="Enable llama.cpp's own ngram-simple proposer")
     parser.add_argument("--output", type=Path, help="Write JSON to this file instead of stdout")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.rounds < 1:
         parser.error("--rounds must be positive")
-    args.model = args.model.resolve(strict=True)
-    if os.name == "nt" and args.model.drive.lower() != "d:":
-        parser.error("Use a local GGUF on D:")
-    if not args.model.is_file() or args.model.suffix.lower() != ".gguf":
+    for option in ("model", "server", "replay"):
+        path = getattr(args, option)
+        if path is not None:
+            if not path.is_file():
+                parser.error(f"--{option} must point to an existing file: {path}")
+            setattr(args, option, path.resolve(strict=True))
+    if args.model.suffix.lower() != ".gguf":
         parser.error("--model must be a GGUF file")
-    args.server = args.server.resolve(strict=True)
-    if args.replay:
-        args.replay = args.replay.resolve(strict=True)
     if args.output:
         if args.output.suffix.lower() != ".json":
             parser.error("--output must end in .json")
         args.output.parent.mkdir(parents=True, exist_ok=True)
+    return args
 
+
+def main():
+    args = parse_args()
     digest = hashlib.sha256()
     with args.model.open("rb") as model:
         for chunk in iter(lambda: model.read(4 * 1024 * 1024), b""):
             digest.update(chunk)
     report = {"model": args.model.name, "sha256": digest.hexdigest(), "bytes": args.model.stat().st_size,
+              "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               "context": 4096, "reasoning_effort": "minimal", "ngram_simple": args.ngram,
               "replay_executable": args.replay.name if args.replay else None, "runs": []}
     with local_server(args) as (request, load_s):

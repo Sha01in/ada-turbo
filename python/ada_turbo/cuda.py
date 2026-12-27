@@ -2,6 +2,7 @@
 import ctypes as ct
 import ctypes.util
 from pathlib import Path
+import sys
 
 import torch
 
@@ -17,11 +18,21 @@ def _nvrtc():
 
 def _compile(source, arch):
     lib = _nvrtc()
+    # NVRTC programs and CUDA handles are pointers. Use the headers' widths
+    # at the FFI boundary even when a Python argument happens to fit in int.
+    ptr = ct.c_void_p
+    strings = ct.POINTER(ct.c_char_p)
+    lib.nvrtcCreateProgram.argtypes = [ct.POINTER(ptr), ct.c_char_p, ct.c_char_p, ct.c_int, strings, strings]
+    lib.nvrtcCompileProgram.argtypes = [ptr, ct.c_int, strings]
+    lib.nvrtcDestroyProgram.argtypes = [ct.POINTER(ptr)]
+    lib.nvrtcGetErrorString.argtypes = [ct.c_int]
+    lib.nvrtcGetErrorString.restype = ct.c_char_p
+    lib.nvrtcGetProgramLogSize.argtypes = lib.nvrtcGetCUBINSize.argtypes = [ptr, ct.POINTER(ct.c_size_t)]
+    lib.nvrtcGetProgramLog.argtypes = lib.nvrtcGetCUBIN.argtypes = [ptr, ct.POINTER(ct.c_char)]
     program = ct.c_void_p()
 
     def check(rc):
         if rc:
-            lib.nvrtcGetErrorString.restype = ct.c_char_p
             raise RuntimeError(lib.nvrtcGetErrorString(rc).decode())
 
     check(lib.nvrtcCreateProgram(ct.byref(program), source, b"w4a16.cu", 0, None, None))
@@ -49,11 +60,20 @@ class W4A16:
     _widths = (8, 16, 24)
 
     def __init__(self, source: Path):
+        if not sys.platform.startswith("linux"):
+            raise RuntimeError("The Ada CUDA binding requires Linux or WSL2")
         torch.cuda.init()
         self.device = torch.device("cuda", torch.cuda.current_device())
         if torch.cuda.get_device_capability(self.device) != (8, 9):
             raise RuntimeError("This experiment targets Ada sm_89")
         self.driver = ct.CDLL("libcuda.so.1")
+        ptr = ct.c_void_p
+        self.driver.cuModuleLoadData.argtypes = [ct.POINTER(ptr), ptr]
+        self.driver.cuModuleGetFunction.argtypes = [ct.POINTER(ptr), ptr, ct.c_char_p]
+        self.driver.cuModuleUnload.argtypes = [ptr]
+        self.driver.cuGetErrorName.argtypes = [ct.c_int, ct.POINTER(ct.c_char_p)]
+        # Function, grid xyz, block xyz, shared bytes, stream, parameters, extra.
+        self.driver.cuLaunchKernel.argtypes = [ptr] + [ct.c_uint] * 7 + [ptr, ct.POINTER(ptr), ct.POINTER(ptr)]
         self.module = ct.c_void_p()
         self.kernels = {}
         # Establish the PyTorch primary context before loading the cubin.
