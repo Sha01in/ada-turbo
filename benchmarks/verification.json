@@ -1,0 +1,1043 @@
+{
+  "captured_utc": "2026-12-27",
+  "inkling": {
+    "model": "Inkling-2-Mini-UD-IQ2_XXS.gguf",
+    "sha256": "2f953a44281cf861b19ccfdb2ce65f7648e1e92bda4af3729893604fd907c544",
+    "bytes": 8486237632,
+    "build": "b13368-7b923e60a",
+    "context": 4096,
+    "reasoning_effort": "minimal",
+    "replay_executable": "ada-ftlc.exe",
+    "checkpoint_revision": "8078d149286eec7193795413b9e0643da6d11fa1",
+    "os": "Windows x64",
+    "cuda_package": "13.5",
+    "architecture": "inkling2_loop",
+    "gpu": "NVIDIA GeForce RTX 4070 Ti",
+    "loader": "none",
+    "parallel_slots": 1,
+    "batch": 512,
+    "ubatch": 256,
+    "flash_attention": true,
+    "temperature": 0,
+    "seed": 771,
+    "max_tokens": 1024,
+    "cache_prompt": false,
+    "ngram_options": {
+      "type": "ngram-simple",
+      "size_n": 4,
+      "size_m": 16
+    },
+    "harness_sha256": "1264f81fb1f864c6b71fa8bd0c541e59f44d6833fc074ba30551ce26056d31f4",
+    "initial_load_checks": {
+      "gpu_layers": 49,
+      "total_layers": 49,
+      "cuda_model_mib": 7847.07,
+      "host_model_mib": 234.65,
+      "cuda_kv_mib": [
+        128,
+        200
+      ],
+      "cuda_recurrent_state_mib": 3.66,
+      "warning": "special_eos_id is not in special_eog_ids",
+      "eos_id": 200006,
+      "eog_ids": [
+        199999,
+        200006
+      ],
+      "gpu_snapshots": [
+        {
+          "load_mode": "auto",
+          "sampled_system_peak_used_mib": 10673.0,
+          "sampled_minimum_free_mib": 1322.0,
+          "samples": 98
+        },
+        {
+          "load_mode": "none",
+          "sampled_system_peak_used_mib": 10643.0,
+          "sampled_minimum_free_mib": 1352.0,
+          "samples": 65
+        }
+      ]
+    },
+    "scope": "One server per mode. Request time excludes loading, warmup and offline replay. Decode rate includes reasoning.",
+    "replay": "FTLC 162aadb Windows -O3. Visible text retokenized without special tokens. No Ada code in the server.",
+    "modes": {
+      "stock": {
+        "server_start_s": 58.4552,
+        "warmup_passed": true,
+        "coding_checks_passed": 9,
+        "natural_stops_including_warmup": 10
+      },
+      "ngram": {
+        "server_start_s": 23.1469,
+        "warmup_passed": true,
+        "coding_checks_passed": 9,
+        "natural_stops_including_warmup": 10
+      }
+    },
+    "tasks": {
+      "loop": {
+        "visible_sha256": "dbff08bf1166ee4e7f0b42df3f9f61e0e1a6c85ce244c978acd28e999aba9369",
+        "prompt_tokens": 125,
+        "visible_replay": {
+          "raw": {
+            "tokens": 42,
+            "steps": 25,
+            "accepted": 17,
+            "proposed": 32
+          },
+          "raw_json": {
+            "tokens": 42,
+            "steps": 25,
+            "accepted": 17,
+            "proposed": 32
+          }
+        },
+        "stock": {
+          "predicted_n": 160,
+          "wall_s": [
+            2.5579,
+            1.9405,
+            1.923
+          ],
+          "decode_tokens_per_second": [
+            95.4283,
+            93.8014,
+            94.1316
+          ],
+          "prompt_ms": [
+            869.157,
+            220.064,
+            215.115
+          ]
+        },
+        "ngram": {
+          "predicted_n": 160,
+          "draft_n": 224,
+          "draft_n_accepted": 55,
+          "wall_s": [
+            6.1666,
+            3.2143,
+            3.2349
+          ],
+          "decode_tokens_per_second": [
+            34.1656,
+            53.3169,
+            52.8782
+          ],
+          "prompt_ms": [
+            1484.812,
+            213.087,
+            224.957
+          ]
+        }
+      },
+      "item": {
+        "visible_sha256": "e1c08859a11b97dce2b2b1eb5ed061608f2d261161c1f6db06628b69386b915a",
+        "prompt_tokens": 2169,
+        "visible_replay": {
+          "raw": {
+            "tokens": 63,
+            "steps": 61,
+            "accepted": 2,
+            "proposed": 96
+          },
+          "raw_json": {
+            "tokens": 63,
+            "steps": 32,
+            "accepted": 31,
+            "proposed": 85
+          }
+        },
+        "stock": {
+          "predicted_n": 265,
+          "wall_s": [
+            4.7271,
+            4.3119,
+            4.3461
+          ],
+          "decode_tokens_per_second": [
+            91.1391,
+            90.8656,
+            91.0035
+          ],
+          "prompt_ms": [
+            1801.899,
+            1382.889,
+            1432.094
+          ]
+        },
+        "ngram": {
+          "predicted_n": 265,
+          "draft_n": 304,
+          "draft_n_accepted": 137,
+          "wall_s": [
+            6.976,
+            5.4093,
+            5.3943
+          ],
+          "decode_tokens_per_second": [
+            53.311,
+            66.0334,
+            65.8136
+          ],
+          "prompt_ms": [
+            2001.408,
+            1387.357,
+            1379.322
+          ]
+        }
+      },
+      "rewrite": {
+        "visible_sha256": "c5e74cf833117e798ce71666198ea22fea062b84c4a23c97aaa91e48a81478ed",
+        "prompt_tokens": 148,
+        "visible_replay": {
+          "raw": {
+            "tokens": 207,
+            "steps": 193,
+            "accepted": 14,
+            "proposed": 189
+          },
+          "raw_json": {
+            "tokens": 207,
+            "steps": 39,
+            "accepted": 168,
+            "proposed": 207
+          }
+        },
+        "stock": {
+          "predicted_n": 583,
+          "wall_s": [
+            6.6601,
+            6.4037,
+            6.3845
+          ],
+          "decode_tokens_per_second": [
+            95.2455,
+            94.7049,
+            95.1118
+          ],
+          "prompt_ms": [
+            537.202,
+            244.456,
+            262.891
+          ]
+        },
+        "ngram": {
+          "predicted_n": 460,
+          "draft_n": 606,
+          "draft_n_accepted": 291,
+          "wall_s": [
+            6.819,
+            5.769,
+            5.8023
+          ],
+          "decode_tokens_per_second": [
+            78.4103,
+            83.7177,
+            83.3011
+          ],
+          "prompt_ms": [
+            940.576,
+            264.594,
+            265.057
+          ]
+        }
+      }
+    }
+  },
+  "synthetic_projection": {
+    "device": "NVIDIA GeForce RTX 4070 Ti",
+    "sm_count": 60,
+    "compute_capability": [
+      8,
+      9
+    ],
+    "l2_bytes": 50331648,
+    "torch": "2.6.0+cu124",
+    "cuda": "12.4",
+    "rounds": 60,
+    "kernel_sha256": "78fa5ea1e5baab611ab0d6e638ea348d3c0a2948457c4c6864d386214ee5689e",
+    "scope": "Projection only. Rotating packed weights, random seed 771, six warmups, CUDA events, 128 weights per group.",
+    "processes": [
+      {
+        "benchmark_wall_s": 25.0560627769446,
+        "benchmark_cpu_s": 24.6580853,
+        "max_rss_kib": 1432672,
+        "peak_torch_allocated_bytes": 964125696,
+        "module_init_ms": 633.1159309484065
+      },
+      {
+        "benchmark_wall_s": 24.149545933003537,
+        "benchmark_cpu_s": 23.8766415,
+        "max_rss_kib": 1434444,
+        "peak_torch_allocated_bytes": 964125696,
+        "module_init_ms": 592.7957659587264
+      },
+      {
+        "benchmark_wall_s": 24.172112778993323,
+        "benchmark_cpu_s": 23.7905497,
+        "max_rss_kib": 1434724,
+        "peak_torch_allocated_bytes": 964125696,
+        "module_init_ms": 559.6250439994037
+      }
+    ],
+    "worst_relative_l2_error": {
+      "torch.float16": 0.0002121620491379872,
+      "torch.bfloat16": 0.0017044793348759413
+    },
+    "timing": "Each array contains per-process medians in microseconds, ordered by process.",
+    "shapes": [
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 1,
+        "matrices": 15,
+        "packed_us": [
+          24.7744,
+          22.18667,
+          21.22347
+        ],
+        "serial_us": [
+          24.95147,
+          22.00213,
+          21.5968
+        ],
+        "dense_us": [
+          76.59094,
+          73.81546,
+          72.92906
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 4,
+        "matrices": 15,
+        "packed_us": [
+          21.89973,
+          21.87947,
+          21.8336
+        ],
+        "serial_us": [
+          51.39307,
+          51.472,
+          51.19893
+        ],
+        "dense_us": [
+          74.06507,
+          74.39787,
+          73.728
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 8,
+        "matrices": 15,
+        "packed_us": [
+          23.89013,
+          22.49387,
+          22.25493
+        ],
+        "serial_us": [
+          92.26027,
+          90.7552,
+          90.89707
+        ],
+        "dense_us": [
+          75.71946,
+          74.37654,
+          74.06933
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 16,
+        "matrices": 15,
+        "packed_us": [
+          23.89333,
+          25.32693,
+          24.63893
+        ],
+        "serial_us": [
+          169.50614,
+          171.2128,
+          171.30346
+        ],
+        "dense_us": [
+          74.48213,
+          75.072,
+          75.26827
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 17,
+        "matrices": 15,
+        "packed_us": [
+          26.3424,
+          26.112,
+          23.90933
+        ],
+        "serial_us": [
+          181.11146,
+          180.48106,
+          179.53494
+        ],
+        "dense_us": [
+          84.66987,
+          83.9168,
+          82.43093
+        ]
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 1,
+        "matrices": 8,
+        "packed_us": [
+          43.948,
+          41.728,
+          40.88
+        ],
+        "serial_us": [
+          42.852,
+          41.33,
+          41.124
+        ],
+        "dense_us": [
+          145.024,
+          142.72,
+          142.872
+        ]
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 4,
+        "matrices": 8,
+        "packed_us": [
+          42.878,
+          41.382,
+          42.368
+        ],
+        "serial_us": [
+          96.896,
+          95.404,
+          98.24
+        ],
+        "dense_us": [
+          146.212,
+          146.01,
+          148.35
+        ]
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 8,
+        "matrices": 8,
+        "packed_us": [
+          40.888,
+          42.408,
+          42.044
+        ],
+        "serial_us": [
+          167.872,
+          169.386,
+          167.55199
+        ],
+        "dense_us": [
+          147.07,
+          148.068,
+          146.928
+        ]
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 16,
+        "matrices": 8,
+        "packed_us": [
+          45.76,
+          48.568,
+          45.498
+        ],
+        "serial_us": [
+          314.94401,
+          318.01601,
+          314.16799
+        ],
+        "dense_us": [
+          150.848,
+          153.83,
+          150.644
+        ]
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.float16",
+        "positions": 17,
+        "matrices": 8,
+        "packed_us": [
+          45.856,
+          45.12,
+          44.736
+        ],
+        "serial_us": [
+          334.52801,
+          333.69601,
+          333.002
+        ],
+        "dense_us": [
+          175.794,
+          174.582,
+          175.39199
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.float16",
+        "positions": 1,
+        "matrices": 8,
+        "packed_us": [
+          42.496,
+          41.582,
+          42.478
+        ],
+        "serial_us": [
+          42.424,
+          42.368,
+          44.206
+        ],
+        "dense_us": [
+          146.04799,
+          145.4,
+          145.642
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.float16",
+        "positions": 4,
+        "matrices": 8,
+        "packed_us": [
+          43.326,
+          42.226,
+          41.88
+        ],
+        "serial_us": [
+          99.838,
+          98.112,
+          98.016
+        ],
+        "dense_us": [
+          147.83999,
+          148.546,
+          146.538
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.float16",
+        "positions": 8,
+        "matrices": 8,
+        "packed_us": [
+          43.736,
+          45.76,
+          43.772
+        ],
+        "serial_us": [
+          172.542,
+          174.248,
+          172.656
+        ],
+        "dense_us": [
+          147.77,
+          149.662,
+          146.8
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.float16",
+        "positions": 16,
+        "matrices": 8,
+        "packed_us": [
+          49.13,
+          47.04,
+          45.888
+        ],
+        "serial_us": [
+          325.798,
+          322.88,
+          324.608
+        ],
+        "dense_us": [
+          152.75601,
+          150.4,
+          149.99799
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.float16",
+        "positions": 17,
+        "matrices": 8,
+        "packed_us": [
+          50.42,
+          50.726,
+          48.544
+        ],
+        "serial_us": [
+          344.29599,
+          343.006,
+          341.82
+        ],
+        "dense_us": [
+          179.132,
+          179.49799,
+          177.696
+        ]
+      },
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 1,
+        "matrices": 15,
+        "packed_us": [
+          22.6944,
+          22.86933,
+          22.62187
+        ],
+        "aten_int4_us": [
+          22.0928,
+          22.66027,
+          22.7328
+        ],
+        "serial_us": [
+          21.42613,
+          20.9888,
+          21.5552
+        ],
+        "dense_us": [
+          73.30453,
+          73.17973,
+          73.50827
+        ],
+        "median_paired_aten_over_packed": 0.990858
+      },
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 4,
+        "matrices": 15,
+        "packed_us": [
+          22.39147,
+          23.47093,
+          22.69867
+        ],
+        "aten_int4_us": [
+          22.37547,
+          23.97867,
+          22.8992
+        ],
+        "serial_us": [
+          47.85493,
+          49.09867,
+          47.85493
+        ],
+        "dense_us": [
+          73.18507,
+          75.056,
+          73.728
+        ],
+        "median_paired_aten_over_packed": 1.008835
+      },
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 8,
+        "matrices": 15,
+        "packed_us": [
+          25.55307,
+          23.81013,
+          24.33707
+        ],
+        "aten_int4_us": [
+          26.96107,
+          26.5056,
+          26.38507
+        ],
+        "serial_us": [
+          85.9136,
+          84.64853,
+          85.7984
+        ],
+        "dense_us": [
+          76.21973,
+          75.18293,
+          75.26187
+        ],
+        "median_paired_aten_over_packed": 1.084151
+      },
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 16,
+        "matrices": 15,
+        "packed_us": [
+          26.30507,
+          24.67627,
+          24.4
+        ],
+        "aten_int4_us": [
+          45.104,
+          42.14613,
+          43.344
+        ],
+        "serial_us": [
+          161.02614,
+          157.32054,
+          159.232
+        ],
+        "dense_us": [
+          78.28907,
+          76.816,
+          76.16853
+        ],
+        "median_paired_aten_over_packed": 1.714651
+      },
+      {
+        "rows": 4096,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 17,
+        "matrices": 15,
+        "packed_us": [
+          24.56427,
+          24.9056,
+          24.28693
+        ],
+        "aten_int4_us": [
+          48.56427,
+          47.99147,
+          47.09653
+        ],
+        "serial_us": [
+          165.97867,
+          166.21333,
+          165.0496
+        ],
+        "dense_us": [
+          83.09867,
+          82.72747,
+          83.07093
+        ],
+        "median_paired_aten_over_packed": 1.939172
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 1,
+        "matrices": 8,
+        "packed_us": [
+          41.086,
+          42.492,
+          43.008
+        ],
+        "aten_int4_us": [
+          41.596,
+          44.25,
+          42.816
+        ],
+        "serial_us": [
+          39.98,
+          43.264,
+          42.08
+        ],
+        "dense_us": [
+          142.574,
+          145.068,
+          144.916
+        ],
+        "median_paired_aten_over_packed": 1.012413
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 4,
+        "matrices": 8,
+        "packed_us": [
+          44.16,
+          43.56,
+          44.032
+        ],
+        "aten_int4_us": [
+          45.31,
+          46.03,
+          43.52
+        ],
+        "serial_us": [
+          92.53,
+          93.624,
+          92.128
+        ],
+        "dense_us": [
+          146.528,
+          148.558,
+          145.96599
+        ],
+        "median_paired_aten_over_packed": 1.026042
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 8,
+        "matrices": 8,
+        "packed_us": [
+          44.224,
+          44.134,
+          45.686
+        ],
+        "aten_int4_us": [
+          46.368,
+          46.054,
+          49.382
+        ],
+        "serial_us": [
+          156.77001,
+          157.26601,
+          158.33201
+        ],
+        "dense_us": [
+          148.928,
+          148.722,
+          149.668
+        ],
+        "median_paired_aten_over_packed": 1.04848
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 16,
+        "matrices": 8,
+        "packed_us": [
+          45.262,
+          42.402,
+          44.582
+        ],
+        "aten_int4_us": [
+          91.582,
+          90.116,
+          92.922
+        ],
+        "serial_us": [
+          289.91,
+          287.23201,
+          288.628
+        ],
+        "dense_us": [
+          151.088,
+          149.054,
+          150.92
+        ],
+        "median_paired_aten_over_packed": 2.084294
+      },
+      {
+        "rows": 8192,
+        "cols": 4096,
+        "dtype": "torch.bfloat16",
+        "positions": 17,
+        "matrices": 8,
+        "packed_us": [
+          44.03,
+          45.566,
+          45.056
+        ],
+        "aten_int4_us": [
+          104.192,
+          104.64,
+          105.594
+        ],
+        "serial_us": [
+          305.378,
+          304.996,
+          305.19199
+        ],
+        "dense_us": [
+          195.262,
+          194.62401,
+          195.072
+        ],
+        "median_paired_aten_over_packed": 2.343617
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.bfloat16",
+        "positions": 1,
+        "matrices": 8,
+        "packed_us": [
+          46.33,
+          44.064,
+          44.0
+        ],
+        "aten_int4_us": [
+          45.346,
+          44.124,
+          44.026
+        ],
+        "serial_us": [
+          42.556,
+          41.574,
+          41.784
+        ],
+        "dense_us": [
+          145.216,
+          144.036,
+          143.71201
+        ],
+        "median_paired_aten_over_packed": 1.000591
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.bfloat16",
+        "positions": 4,
+        "matrices": 8,
+        "packed_us": [
+          44.8,
+          44.408,
+          44.448
+        ],
+        "aten_int4_us": [
+          44.9,
+          45.096,
+          45.632
+        ],
+        "serial_us": [
+          93.424,
+          92.646,
+          92.458
+        ],
+        "dense_us": [
+          146.816,
+          147.73,
+          148.01399
+        ],
+        "median_paired_aten_over_packed": 1.015493
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.bfloat16",
+        "positions": 8,
+        "matrices": 8,
+        "packed_us": [
+          46.708,
+          46.848,
+          46.08
+        ],
+        "aten_int4_us": [
+          51.968,
+          50.048,
+          50.926
+        ],
+        "serial_us": [
+          161.126,
+          160.444,
+          160.83
+        ],
+        "dense_us": [
+          149.44001,
+          148.346,
+          148.48
+        ],
+        "median_paired_aten_over_packed": 1.105165
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.bfloat16",
+        "positions": 16,
+        "matrices": 8,
+        "packed_us": [
+          46.976,
+          47.104,
+          47.232
+        ],
+        "aten_int4_us": [
+          87.604,
+          89.022,
+          88.0
+        ],
+        "serial_us": [
+          296.99999,
+          296.7,
+          296.74199
+        ],
+        "dense_us": [
+          151.296,
+          152.32,
+          151.22
+        ],
+        "median_paired_aten_over_packed": 1.864867
+      },
+      {
+        "rows": 4096,
+        "cols": 8192,
+        "dtype": "torch.bfloat16",
+        "positions": 17,
+        "matrices": 8,
+        "packed_us": [
+          46.462,
+          47.524,
+          46.528
+        ],
+        "aten_int4_us": [
+          97.464,
+          98.356,
+          98.93
+        ],
+        "serial_us": [
+          312.12799,
+          313.728,
+          313.832
+        ],
+        "dense_us": [
+          177.024,
+          180.032,
+          177.278
+        ],
+        "median_paired_aten_over_packed": 2.097714
+      }
+    ]
+  }
+}
