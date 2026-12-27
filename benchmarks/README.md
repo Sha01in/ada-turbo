@@ -94,13 +94,24 @@ All dimensions must be positive and the column count must be divisible by 128. V
 
 This optional benchmark needs a local [llama.cpp build with Inkling support](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) and a GGUF you already have permission to use. We used the text model [Inkling 2 Mini UD-IQ2_XXS](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/tree/8078d149286eec7193795413b9e0643da6d11fa1) with CUDA 13.5. The recorded build understands `inkling2_loop`, `--load-mode none` and `--reasoning-effort minimal`. Other builds may use different options.
 
-The example assumes `llama-server.exe` is on PATH and the GGUF is in your llama.cpp cache. If you store the file elsewhere, assign its full local path directly to `$model`. Use the replay binary you built or omit `--replay` to run just the model checks.
+The PowerShell example assumes `llama-server.exe` is on PATH. Set `$model` to the path of your existing GGUF. A named `.gguf` symlink to a cache blob also works.
 
 ```powershell
-$server = (Get-Command llama-server.exe).Source
+$model = '.\models\Inkling-2-Mini-UD-IQ2_XXS.gguf'
+```
+
+If you have set `LLAMA_CACHE` to the root of your populated llama.cpp cache, you can look up the same file instead.
+
+```powershell
 $repo = Join-Path $env:LLAMA_CACHE 'models--unsloth--Inkling-2-Mini-GGUF'
 $revision = (Get-Content -Raw -LiteralPath "$repo\refs\main").Trim()
 $model = "$repo\snapshots\$revision\Inkling-2-Mini-UD-IQ2_XXS.gguf"
+```
+
+Use the replay binary you built or omit `--replay` and its path to run just the model checks.
+
+```powershell
+$server = (Get-Command llama-server.exe).Source
 $opts = @('--server', $server, '--model', $model, '--replay', 'build\windows\ada-msvc.exe')
 python.exe benchmarks\inkling.py @opts --output results\stock.json
 python.exe benchmarks\inkling.py @opts --ngram --output results\ngram.json

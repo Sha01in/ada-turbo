@@ -24,7 +24,7 @@ class InklingTests(unittest.TestCase):
 
     def test_explicit_model_and_invalid_inputs(self):
         args = inkling.parse_args(self.argv)
-        self.assertEqual(args.model, self.model.resolve())
+        self.assertEqual(args.model, self.model.absolute())
         self.assertFalse(args.ngram)
         self.assertIsNone(args.replay)
         for extra in (["--rounds", "0"], ["--output", str(self.model)],
@@ -34,6 +34,19 @@ class InklingTests(unittest.TestCase):
         self.model.unlink()
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             inkling.parse_args(self.argv)
+
+    def test_named_gguf_link_to_cache_blob(self):
+        blob = self.model.with_name("extensionless-blob")
+        self.model.rename(blob)
+        try:
+            self.model.symlink_to(blob.name)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Creating symlinks requires Windows developer mode or a privilege")
+            raise
+        args = inkling.parse_args(self.argv)
+        self.assertEqual(args.model.name, self.model.name)
+        self.assertTrue(args.model.samefile(blob))
 
     def test_private_server_cleanup_after_failed_request(self):
         args = inkling.parse_args(self.argv + ["--ngram"])

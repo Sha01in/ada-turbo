@@ -152,7 +152,9 @@ def parse_args(argv=None):
         if path is not None:
             if not path.is_file():
                 parser.error(f"--{option} must point to an existing file: {path}")
-            setattr(args, option, path.resolve(strict=True))
+            # A cached GGUF may be a named symlink to a blob with no extension.
+            # Keep the caller's filename for llama.cpp and the benchmark report.
+            setattr(args, option, path.absolute())
     if args.model.suffix.lower() != ".gguf":
         parser.error("--model must be a GGUF file")
     if args.output:
