@@ -1,5 +1,6 @@
 {
   "captured_utc": "2026-12-27",
+  "source_commit": "c86cc7cdf25d37d137d3b22db6b6aaf61f990a41",
   "scope": "Standalone synthetic data on a shared desktop. CPU token IDs are UTF-8 bytes. GPU values exclude packing, transfers, model execution and compilation.",
   "cpu": {
     "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35",

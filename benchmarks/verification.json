@@ -1,5 +1,6 @@
 {
   "captured_utc": "2026-12-27",
+  "source_commit": "590ff11b94db3494eedc3a8fea89c5a0b4a5eed1",
   "inkling": {
     "model": "Inkling-2-Mini-UD-IQ2_XXS.gguf",
     "sha256": "2f953a44281cf861b19ccfdb2ce65f7648e1e92bda4af3729893604fd907c544",

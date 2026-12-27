@@ -3,6 +3,29 @@
 /.cache/
 /models/
 /results/
+
+# Local prompts, cached weights and runtime configuration
+*.ids
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.log
+.env
+.env.*
+!.env.example
+
+# Native and CUDA build products, including FTLC objects with source text
+*.o
+*.obj
+*.exe
+*.dll
+*.so
+*.pdb
+*.cubin
+*.ptx
+
 __pycache__/
 *.py[cod]
 *.egg-info/

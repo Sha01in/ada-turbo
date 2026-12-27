@@ -1,10 +1,10 @@
 # RTX 4070 Ti measurements on 27 December 2026
 
-These measurements cover one shared Windows desktop with Ubuntu under WSL2, an Intel Core i9-9900K and an RTX 4070 Ti. Other applications were active. GPU clocks and power were unconstrained. The [original baseline](baseline.json) covers the byte replay and vector tests. The [follow-up data](verification.json) covers the matrix tests, live Inkling edits and replay using the checkpoint’s tokenizer.
+These measurements cover one shared Windows desktop with Ubuntu under WSL2, an Intel Core i9-9900K and an RTX 4070 Ti. Other applications were active. GPU clocks and power were unconstrained. The [original baseline](baseline.json) at [`c86cc7c`](https://github.com/Sha01in/ada-turbo/tree/c86cc7cdf25d37d137d3b22db6b6aaf61f990a41) covers the byte replay and vector tests. The [follow-up data](verification.json) at [`590ff11`](https://github.com/Sha01in/ada-turbo/tree/590ff11b94db3494eedc3a8fea89c5a0b4a5eed1) covers the matrix tests, live Inkling edits and replay using the checkpoint’s tokenizer. See the [reproduction guide](README.md) for commands.
 
 ## Live Inkling 2 Mini on Windows
 
-Use [the offline launch and benchmark commands](../README.md#test-inkling-locally-on-windows) to reproduce these checks. The 7.90 GiB Unsloth UD-IQ2_XXS file loaded from D: with llama.cpp b13368 (7b923e60a), CUDA 13.5, a 4,096-token context, one slot, Flash Attention, batch 512, microbatch 256 and minimal reasoning. The loader identified a 26.07B-parameter `inkling2_loop` model with several different tensor formats. That layout is incompatible with the group-128 kernel tested below.
+The [offline coding checks](README.md#local-inkling-checks) used the 7.90 GiB Unsloth UD-IQ2_XXS file with llama.cpp b13368 (7b923e60a), CUDA 13.5, a 4,096-token context, one slot, Flash Attention, batch 512, microbatch 256 and minimal reasoning. The loader identified a 26.07B-parameter `inkling2_loop` model with several different tensor formats. That layout is incompatible with the group-128 kernel tested below.
 
 All 49 layers were offloaded. The loader reported 7,847.07 MiB of CUDA model buffers, 234.65 MiB of host model buffers, 328 MiB of CUDA KV buffers and 3.66 MiB of recurrent state. Two initial smoke runs sampled a peak **system-wide** GPU usage of 10,673 MiB with a minimum of 1,322 MiB free. This includes desktop use. Startup times varied with filesystem cache and other activity.
 
@@ -47,7 +47,7 @@ FTLC and GCC agreed on every task, mode, proposal count and accepted count. Each
 
 | JSON view with raw text | Median index construction | Median answer replay |
 | --- | ---: | ---: |
-| FTLC 0.4.25 with the local fix | 351 µs | 1,208 µs |
+| [FTLC 0.4.25 at `162aadb`](https://github.com/Sha01in/ftlc/commit/162aadb4647be4fbc64a5fd50b21e509e1c06920) | 351 µs | 1,208 µs |
 | GCC 11.4 | 699 µs | 882 µs |
 
 FTLC built this index faster. GCC scanned the answer faster. Across all ten cases per compiler the harness took 1.60 seconds of wall time and 1.41 seconds of CPU time. The largest native child reached 17.25 MiB RSS. The multi-process peak was not measured.
@@ -70,7 +70,9 @@ The timed graphs exclude quantization, packing, loading, host dispatch and compi
 
 ## Multi-position projections
 
-The matrix benchmark uses the same hardware and generated weights as the vector experiment. It evaluates up to 16 draft positions plus a bonus row. Three processes each timed 60 rounds per shape and dtype after six warmups. Each timed CUDA graph rotates through 8 or 15 matrices. The PyTorch comparison uses `_weight_int4pack_mm` with its own packed layout. Both implementations use the same BF16 inputs, signed INT4 values and scales. The single-position matrix path also uses Tensor Cores.
+The matrix benchmark uses the same hardware and weight generation method as the vector experiment. It evaluates up to 16 draft positions plus a bonus row. Three processes each timed 60 rounds per shape and dtype after six warmups. The results below use CUDA graphs that rotate through 8 or 15 matrices. Both implementations use the same BF16 inputs, signed INT4 values and scales. The single-position matrix path also uses Tensor Cores.
+
+The PyTorch comparison uses `_convert_weight_to_int4pack` with `innerKTiles=8` and `_weight_int4pack_mm`. PyTorch produces a fresh output tensor during graph capture. The Ada path writes to a supplied buffer. Timings cover graph replay. The comparison is specific to this PyTorch operator and version.
 
 | Output rows × input columns | Ada at 17 positions | PyTorch at 17 positions | Median paired ratio | Paired range |
 | --- | ---: | ---: | ---: | ---: |
@@ -78,7 +80,7 @@ The matrix benchmark uses the same hardware and generated weights as the vector 
 | 8,192 × 4,096 | 45.06 µs | 104.64 µs | 2.34× | 2.30–2.37× |
 | 4,096 × 8,192 | 46.53 µs | 98.36 µs | 2.10× | 2.07–2.13× |
 
-Each time is the median of three process medians. Ratios use PyTorch time divided by Ada time within each process before taking the median. The median ratios at one and four positions were 0.99–1.03×. At eight positions they were 1.05–1.11×. At 16 positions they were 1.72–2.08×. These are projection timings only. They exclude prompt lookup, attention, recurrent state, greedy verification, host dispatch, packing and model loading.
+Each time is the median of three process medians. Ratios use PyTorch time divided by Ada time within each process before taking the median. The median ratios at one and four positions were 0.99–1.03×. At eight positions they were 1.05–1.11×. At 16 positions they were 1.71–2.08×. These are projection timings only. They exclude prompt lookup, attention, recurrent state, greedy verification, host dispatch, packing and model loading.
 
 The largest relative L2 errors against FP32 were 0.001705 for BF16 and 0.000213 for FP16, rounded up. For the tested shapes, the matrix output was bitwise identical to evaluating one row at a time through the same matrix path. A separate test uses exact scores of 1 and 1 + 2⁻⁹. Rounding to BF16 ties them and changes the greedy choice compared with FP16. Numerical agreement at the tensor level alone cannot establish identical token choices.
 

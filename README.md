@@ -1,106 +1,79 @@
 # Ada Turbo
 
-Local experiments for the GeForce RTX 4070 Ti and other compute capability 8.9 cards. A CPU tool proposes continuations from the prompt. An Ada Tensor Core kernel evaluates several positions together using packed 4-bit weights. The default tests use generated fixtures. An optional llama.cpp benchmark checks a local Inkling checkpoint and replays its visible answers through the CPU tool. No benchmark downloads a model.
+Ada Turbo explores two parts of speculative decoding on an RTX 4070 Ti. A C++20 matcher proposes tokens from copies of the prompt in different formats. A CUDA kernel evaluates several positions at once with packed 4-bit weights.
 
-## Start here
+The matcher and kernel are standalone experiments. The included llama.cpp benchmark runs an unmodified server, then replays its visible answers offline. **An end-to-end inference speedup has yet to be measured.**
 
-On Windows, run the CPU tests from PowerShell.
+[Measurements](benchmarks/RESULTS.md) · [Reproduce the experiments](benchmarks/README.md) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
 
-```powershell
-.\tools\check-windows.ps1
-```
+## Try the matcher
 
-This uses Python 3.10 or later and the FTLC compiler in the adjacent checkout at `..\ftlc\build\x64-windows\ftlc.exe`. Set `FTLC` or pass `-Compiler` to choose another executable. The script also looks for `ftlc.exe` on PATH. The native tool is written to `build\windows\ada-ftlc.exe`.
+You need Python 3.10 or later and a C++20 compiler. The CPU example uses the Python standard library and generated text. It runs without a GPU, a model or FTLC.
 
-On Linux or Ubuntu under WSL2, use GNU Make, Python 3.10 or later, a C++20 compiler and FTLC. With the two checkouts side by side, run the following commands.
+**Linux or WSL2** with GNU Make and GCC 11 or later
 
 ```sh
 make check
-make bench
+python3 examples/propose.py build/linux/ada-gcc
 ```
 
-Set `FTLC=/path/to/ftlc` if the compiler is outside `../ftlc/build/x64-linux`. Use `make check-gcc` for a GCC-only build. The comparison targets x86-64 Haswell or newer. Each FTLC invocation uses two threads by default. Set `JOBS` to change that budget.
+**Windows** in x64 Developer PowerShell for Visual Studio with the C++ build tools
 
-Use the patched [Windows branch](https://github.com/Sha01in/ftlc/tree/windows-x64-improvements) with the local field-initializer fix in commit `162aadb`, or a compiler containing the same fix. Stock 0.4.25 misclassifies nested types whose default member initializers reference a private constant. The patched binary reports the same version.
+```powershell
+.\tools\check-windows.ps1 -MSVC
+python.exe examples\propose.py build\windows\ada-msvc.exe
+```
 
-## Try a proposal
+The [example](examples/propose.py) starts with a two-line Python snippet. The answer has already copied the first line into a JSON string. The JSON escapes change the bytes at the end of the line, so a matcher looking only at the raw code misses the continuation.
 
-A file ending in `.ids` contains little-endian unsigned 32-bit token IDs without a header. Each view is tokenized separately. Here the encoder uses one UTF-8 byte per ID so the example runs without dependencies. A model integration should supply its own encoder with special tokens disabled and verify every proposed token.
+```text
+Raw           0 matched IDs   ''
+Raw + JSON   18 matched IDs   'next_line()\\n'
+```
+
+The example uses one ID per UTF-8 byte to make the match easy to inspect. For a real model, tokenize each view independently with special tokens disabled. Always verify proposed IDs with the target model.
+
+## Use your own token IDs
+
+The CLI reads flat files of little-endian unsigned 32-bit IDs without a header. The first file holds either an accepted prefix for `--predict` or a complete reference answer for replay. The remaining files hold prompt views in priority order.
 
 ```sh
-PYTHONPATH=python python3 - <<'PY'
-from pathlib import Path
-from ada_turbo import write_ids, write_views
-
-root = Path("build/example")
-write_views(root, 'print("hello")\nnext_line()\n', str.encode, "json")
-write_ids(root / "prefix.ids", b'print(\\"hello\\")\\n')
-PY
-build/linux/ada-ftlc --predict build/example/prefix.ids build/example/raw.ids build/example/json.ids
+build/linux/ada-gcc --predict prefix.ids raw.ids json.ids
+build/linux/ada-gcc answer.ids raw.ids json.ids
 ```
 
-The result names the zero-based view, the matched suffix length and up to 16 proposed IDs. A miss returns an empty draft and a null view. With no `--predict` flag, the first file instead holds a complete reference answer for offline replay.
+A prediction is a JSON object with `view` (zero-based), `matched` (suffix length) and `draft` (up to 16 IDs). A miss gives `{"matched":0,"view":null,"draft":[]}`. Replay reports proposed and accepted counts, simulated steps and timing medians.
 
-- `raw` indexes the source alone. Use it for verbatim text.
-- `json` adds escaped JSON string contents without surrounding quotes.
-- `diff` adds individual views for unchanged, deleted and added lines.
-- `all` builds all five views. This costs more memory and indexing time.
+Use [`write_views` and `write_ids`](python/ada_turbo/__init__.py) to prepare the files. Every mode includes the original text.
 
-The [C++ header](include/ada_turbo/prompt_index.hpp) exposes `PromptIndex` for repeated in-process requests. It indexes four-token anchors, checks up to 64 candidates per view, and verifies matches against the original tokens up to 64 tokens back by default. Ties prefer the first view and the newest occurrence. A bounded search can miss a longer match. The returned span borrows the index's storage. Keep the index alive while using it. No prompt data is shared between indexes.
+| Mode | Extra views |
+| --- | --- |
+| `raw` | None |
+| `json` | JSON string contents with escapes and no surrounding quotes |
+| `diff` | Separate versions prefixed for context, deleted and added lines |
+| `all` | Both JSON and diff renderings |
 
-## Run the Ada kernel
+For repeated lookups, include [`ada_turbo/prompt_index.hpp`](include/ada_turbo/prompt_index.hpp) and construct an `ada_turbo::PromptIndex`. It indexes four-token anchors. By default it checks up to 64 candidates per view and compares up to 64 tokens of history. The longest inspected match wins. Ties prefer the first view and then its newest occurrence. The search budget can miss a longer match. Keep the index alive while using the returned span.
 
-Use Linux or WSL2 with an Ada GPU, a compatible NVIDIA driver, CUDA-enabled PyTorch and NVIDIA's NVRTC library. The tested environment used PyTorch 2.6.0+cu124 and NVRTC 12.4. The matched INT4 benchmark uses private PyTorch operators that may vary by release.
+## Try the Ada kernel
+
+The CUDA path targets compute capability 8.9 (`sm_89`) on Linux or WSL2. It requires a compatible NVIDIA driver, CUDA-enabled PyTorch and NVRTC. See the [tested Python environment](benchmarks/README.md#cuda-environment).
 
 ```sh
 make check-gpu
 make check-verify
-make bench-gpu
-make bench-verify
 ```
 
-The [Python binding](python/ada_turbo/cuda.py) compiles [the kernel](cuda/w4a16.cu) at runtime for `sm_89`. Use `with W4A16(Path("cuda/w4a16.cu")) as op:` and call `op(weights, scales, x, out)` on the active CUDA device. Keep the module and tensors alive through all graph replays. The kernel supports inference only. FTLC builds the standalone CPU program and has no CUDA or PyTorch linking role.
+[`W4A16`](python/ada_turbo/cuda.py) compiles [the CUDA source](cuda/w4a16.cu) at runtime. A vector input selects the single-position kernel. Matrix inputs use Tensor Cores, including a one-row matrix. The verification test connects a native proposal to a generated byte transition table on the GPU.
 
-| Tensor | Shape | Storage |
-| --- | --- | --- |
-| weights | rows × (columns / 2) | uint8, low nibble first, signed value = nibble − 8 |
-| scales | rows × (columns / 128) | One value for each group of 128 consecutive weights |
-| x | columns or positions × columns | FP16 or BF16 |
-| out | rows or positions × rows | Same type and rank as x, separate storage |
+The kernel expects offset-binary INT4 weights and one scale per 128 weights. GGUF, AWQ and GPTQ layouts require explicit conversion. See [tensor layout and verification](benchmarks/README.md#tensor-layout-and-verification) before using the binding.
 
-Scales and activations have the same type. Use contiguous tensors and a positive column count divisible by 128. The vector path requires 8-byte alignment for x and 2-byte alignment for packed weights. The matrix path requires 16-byte alignment for both. It uses tiles of 8, 16 or 24 positions, including a masked final tile. Both paths accumulate in FP32 and round the output to the activation type. Checkpoint layouts such as AWQ, GPTQ and GGUF require explicit conversion before use.
+## What the measurements show
 
-For greedy verification, pass a vector of draft IDs and a matrix of causal logits to [`verify_greedy`](python/ada_turbo/verify.py). Row `i` predicts the next token after the accepted history and the first `i` draft IDs. Include one extra row for the bonus prediction. The function returns token IDs padded with −1 and a scalar committed length on the same device. It commits through the first correction, the bonus token or the specified EOS. The caller manages the generation budget, additional stop conditions and cache rollback. Use the matrix path even for a single position when comparing batched results. Changing precision or accumulation order can change greedy choices.
+On a real Inkling function rewrite, adding a JSON view reduced offline replay from 193 simulated steps to 39. On separate synthetic projections at 17 positions, the Ada kernel was 1.94–2.34× as fast as the tested PyTorch packed INT4 operator. At one to four positions the difference was small. [Full results and limitations](benchmarks/RESULTS.md) include the stock llama.cpp runs, controls and numerical error.
 
-`make check-verify` connects a real FTLC proposal to a generated byte transition table on the GPU. `make bench-verify` measures the projections for 1, 4, 8, 16 and 17 positions. It excludes the proposer, greedy selection and serving overhead.
+## Origins and license
 
-## Test Inkling locally on Windows
+[Blackwell Turbo](https://github.com/qazi0/blackwell-turbo) inspired the prompt-format experiments. Ada Turbo was written independently and uses its own generated fixtures. This repository includes no Blackwell Turbo source, benchmark files or model weights.
 
-Use an already cached Inkling 2 Mini GGUF on D: and a CUDA build of llama.cpp with `inkling2_loop` support. These paths match the tested installation. For an interactive session in PowerShell, run the following.
-
-```powershell
-$env:LLAMA_CACHE = 'D:\Models\llama.cpp'
-& 'E:\llama.cpp\llama-cli.exe' --offline -hf 'unsloth/Inkling-2-Mini-GGUF:IQ2_XXS' `
-    --no-mmproj -c 4096 -ngl 99 -fa on -b 512 -ub 256 --load-mode none --reasoning-effort minimal
-```
-
-To repeat the coding checks, run the Windows CPU checks first to build the optional replay tool. The benchmark requires the local GGUF path and checks that the resolved file is on D: under Windows.
-
-```powershell
-$env:LLAMA_CACHE = 'D:\Models\llama.cpp'
-$repo = Join-Path $env:LLAMA_CACHE 'models--unsloth--Inkling-2-Mini-GGUF'
-$revision = (Get-Content -Raw -LiteralPath "$repo\refs\main").Trim()
-$model = "$repo\snapshots\$revision\Inkling-2-Mini-UD-IQ2_XXS.gguf"
-python.exe .\benchmarks\inkling.py --server 'E:\llama.cpp\llama-server.exe' `
-    --model $model --replay .\build\windows\ada-ftlc.exe --output results\inkling\stock.json
-```
-
-The [benchmark](benchmarks/inkling.py) hashes the GGUF, starts a private, authenticated loopback server in offline mode, checks a warmup and repeats three coding edits three times. It compares parsed JSON values, requires a natural stop and never executes the generated code. It stops its own server on exit. Omit `--replay` to run with just Python and llama.cpp. Add `--ngram` and choose a different output file to test llama.cpp’s built-in n-gram speculation.
-
-Replay independently tokenizes the source, its JSON-escaped form and each visible answer with the loaded model’s tokenizer, with special tokens disabled. The resulting counts exclude reasoning and may differ from the original sampling boundaries. Neither the FTLC matcher nor the custom CUDA kernel participates in live decoding.
-
-## Measurements
-
-See the [recorded results](benchmarks/RESULTS.md), [original baseline](benchmarks/baseline.json) and [verification measurements](benchmarks/verification.json). Local benchmark outputs live under `results/`. The live edits are small functional checks. They do not measure general coding quality.
-
-[Blackwell Turbo](https://github.com/qazi0/blackwell-turbo) inspired the format-aware prompt experiments. The benchmark fixtures and implementations here are independent. No Blackwell Turbo source, benchmark files or model weights are bundled.
+Ada Turbo is available under the [MIT License](LICENSE). External tools and checkpoints retain their own terms.
