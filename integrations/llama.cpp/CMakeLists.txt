@@ -21,8 +21,14 @@ set(LLAMA_OPENSSL OFF)
 set(ADA_LLAMA_ARCHIVE
     "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/7b923e60af99239b876f33c192b736623ab573cf"
     CACHE STRING "URL or local path to the pinned llama.cpp archive, relative to the Ada Turbo root")
+# ExternalProject treats file:// as a local path before its directory check.
+string(REGEX REPLACE "^file://" "" ADA_LLAMA_ARCHIVE "${ADA_LLAMA_ARCHIVE}")
 if(NOT ADA_LLAMA_ARCHIVE MATCHES "^[A-Za-z][A-Za-z0-9+.-]*://")
     get_filename_component(ADA_LLAMA_ARCHIVE "${ADA_LLAMA_ARCHIVE}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+    # FetchContent copies a directory without checking URL_HASH.
+    if(IS_DIRECTORY "${ADA_LLAMA_ARCHIVE}" OR NOT EXISTS "${ADA_LLAMA_ARCHIVE}")
+        message(FATAL_ERROR "ADA_LLAMA_ARCHIVE must name an existing archive file. Quote the entire -D argument including the extension.")
+    endif()
 endif()
 
 set(ada_patch "${CMAKE_CURRENT_SOURCE_DIR}/register.patch")

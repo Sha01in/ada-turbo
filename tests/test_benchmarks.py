@@ -136,12 +136,13 @@ class GemmaTests(unittest.TestCase):
     def test_server_fingerprint_includes_adjacent_code(self):
         server = self.model.parent / "llama-server"
         server.write_bytes(b"launcher")
-        for name in ("llama-common.dll", "libllama-server-impl.so", "libllama.so.1"):
+        libraries = {"llama-common.dll", "libllama-server-impl.so", "libllama.so.1", "libggml-cpu.so",
+                     "ggml-cpu-haswell.dll", "ggml-cpu-zen4.dll", "libggml-cpu-avx.so"}
+        for name in libraries:
             (server.parent / name).write_bytes(b"before")
         before = gemma.server_fingerprint(server)
         self.assertEqual(before["sha256"], llama_bench.sha256_file(server))
-        self.assertEqual(set(before["adjacent_sha256"]),
-                         {"llama-common.dll", "libllama-server-impl.so", "libllama.so.1"})
+        self.assertEqual(set(before["adjacent_sha256"]), libraries)
         (server.parent / "llama-common.dll").write_bytes(b"after")
         after = gemma.server_fingerprint(server)
         self.assertEqual(before["sha256"], after["sha256"])

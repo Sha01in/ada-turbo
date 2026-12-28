@@ -106,12 +106,17 @@ def server_fingerprint(server):
     # The Windows and Linux server launchers delegate to shared libraries.
     directory = server.resolve().parent
     adjacent = {}
-    for stem in ("llama-server-impl", "llama-common", "llama", "ggml", "ggml-base", "ggml-cuda"):
+    for stem in ("llama-server-impl", "llama-common", "llama", "ggml", "ggml-base", "ggml-cpu", "ggml-cuda"):
         for name in (f"{stem}.dll", f"lib{stem}.so", f"lib{stem}.so.1"):
             path = directory / name
             if path.is_file():
                 adjacent[name] = sha256_file(path)
                 break
+    # Release packages can ship a separate CPU backend for each instruction set.
+    for pattern in ("ggml-cpu-*.dll", "libggml-cpu-*.so"):
+        for path in sorted(directory.glob(pattern)):
+            if path.is_file():
+                adjacent[path.name] = sha256_file(path)
     return {"name": server.name, "sha256": sha256_file(server), "adjacent_sha256": adjacent}
 
 
