@@ -4,7 +4,7 @@ Ada Turbo explores two parts of speculative decoding on an RTX 4070 Ti. A C++20 
 
 [Blackwell Turbo](https://github.com/qazi0/blackwell-turbo) by [@qazi0](https://github.com/qazi0) inspired the experiments with different prompt formats.
 
-The matcher and kernel are standalone experiments. The included llama.cpp benchmark runs an unmodified server, then replays its visible answers offline. **An end-to-end inference speedup has yet to be measured.**
+The [optional llama.cpp integration](integrations/llama.cpp/README.md) lets the matcher propose tokens during live decoding. llama.cpp verifies them with the target model. The CUDA kernel remains a separate experiment.
 
 [Measurements](benchmarks/RESULTS.md) · [Reproduce the experiments](benchmarks/README.md) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
 
@@ -56,6 +56,12 @@ Use [`write_views` and `write_ids`](python/ada_turbo/__init__.py) to prepare the
 | `all` | Both JSON and diff renderings |
 
 For repeated lookups, include [`ada_turbo/prompt_index.hpp`](include/ada_turbo/prompt_index.hpp) and construct an `ada_turbo::PromptIndex`. It indexes four-token anchors. By default it checks up to 64 candidates per view and compares up to 64 tokens of history. The longest inspected match wins. Ties prefer the first view and then its newest occurrence. The search budget can miss a longer match. Keep the index alive while using the returned span.
+
+## Try live decoding
+
+The [Gemma 4 E4B benchmark](benchmarks/README.md#live-gemma-4-e4b) compares standard decoding, llama.cpp n-grams, Gemma's MTP assistant and Ada Turbo. Add `--hybrid` to try the assistant when the prompt matcher misses. The harness checks the full greedy token sequence, including the stop token, and reports request time, decode rate and draft acceptance.
+
+For a local server, [build the adapter](integrations/llama.cpp/README.md) and pass `--spec-type ada-turbo --spec-ada-n-max 16`. This mode needs only the target GGUF.
 
 ## Try the Ada kernel
 

@@ -14,6 +14,7 @@ Run the checks that exercise your change. Include what you ran and what you coul
 | CUDA projection or Python binding | `make check-gpu` on an `sm_89` GPU |
 | Greedy verification and native proposals | `make check-verify` or `make check-verify-ftlc` |
 | Draft acceptance benchmark | `python3 tests/test_benchmarks.py` and [`make bench-crossover`](benchmarks/README.md#draft-acceptance-crossover) on an `sm_89` GPU |
+| Live prompt drafts | Run the model-free Python checks and [build the pinned server](integrations/llama.cpp/README.md). With both local GGUFs, run the [Gemma comparison and limit tests](benchmarks/README.md#live-gemma-4-e4b). |
 | Inkling integration | Run the model-free Python checks first. A [local server check](benchmarks/README.md#local-inkling-checks) is optional. |
 
 The CPU suite compares the bounded matcher with an exhaustive reference on 5,000 generated cases at two optimization levels. The CLI tests cover formatting, file handling and the full token ID range. CUDA tests check layout and numerical error against independent references, batch invariance, buffer boundaries and CUDA graph replay. Verification tests use a synthetic causal target.
@@ -22,7 +23,7 @@ For a bug report, include a minimal generated example, expected and observed beh
 
 ## Report performance
 
-- Explain the workload and what the timer includes. Distinguish offline replay steps, isolated projection time and complete model requests. The live llama.cpp server runs independently of Ada Turbo.
+- Explain the workload and what the timer includes. Distinguish offline replay steps, isolated projection time and complete model requests. Identify the installed or patched llama.cpp build and the active drafters.
 - Record compiler flags, hardware, versions, warmups, repetition counts and whether other applications were active. Use the same inputs when comparing implementations.
 - Report medians from multiple runs. Pair comparisons within a process before aggregating. Include correctness checks, numerical error, slowdowns and inconclusive outcomes.
 - Keep raw output under `results/`. Update [recorded results](benchmarks/RESULTS.md) only when the measurements, source revision and reproduction commands are available.
