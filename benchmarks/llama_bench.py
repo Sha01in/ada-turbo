@@ -11,7 +11,9 @@ import time
 import urllib.request
 
 NGRAM_OPTIONS = ("--spec-ngram-simple-size-n", "4", "--spec-ngram-simple-size-m", "16")
+CONTEXT_SIZE = 4096
 BATCH_SIZE = 512
+UBATCH_SIZE = 256
 
 
 def validate_paths(parser, args, *, checkpoints, programs):
@@ -29,9 +31,17 @@ def validate_paths(parser, args, *, checkpoints, programs):
         # A cached GGUF may be a named symlink to a blob with no extension.
         setattr(args, option, path.absolute())
     if args.output:
-        if args.output.suffix.lower() != ".json":
-            parser.error("--output must end in .json")
-        args.output.parent.mkdir(parents=True, exist_ok=True)
+        if args.output.suffix.lower() != ".json" or args.output.is_dir():
+            parser.error("--output must be a .json file")
+
+
+def write_report(report, path):
+    output = json.dumps(report, indent=2) + "\n"
+    if path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(output, encoding="utf-8")
+    else:
+        sys.stdout.write(output)
 
 
 def sha256_file(path):
@@ -91,11 +101,12 @@ def local_server(server, model, options, *, slots=1, batch=BATCH_SIZE, log=None)
             return json.load(response)
 
     cmd = [server, "-m", model, "--offline", "--no-mmproj", "--no-ui", "--host", "127.0.0.1",
-           "--port", port, "-np", str(slots), "-ngl", "99", "-c", str(4096 * slots),
-           "-b", str(batch), "-ub", str(min(batch, 256)), "-fa", "on",
+           "--port", port, "-np", str(slots), "-ngl", "99", "-c", str(CONTEXT_SIZE * slots),
+           "-b", str(batch), "-ub", str(min(batch, UBATCH_SIZE)), "-fa", "on",
            "--fit", "off", "--cache-ram", "0", "--load-mode", "none", "--no-context-shift",
            "--alias", "local-test", *options]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("LLAMA_ARG_") and k not in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN")}
     env["LLAMA_API_KEY"] = key
     start = time.perf_counter()
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log if log is not None else sys.stderr,

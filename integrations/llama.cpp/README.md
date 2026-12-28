@@ -4,9 +4,9 @@ This optional build adds `--spec-type ada-turbo` to [llama.cpp b13368](https://g
 
 ## Build on Windows
 
-Run from the Ada Turbo root in x64 Developer PowerShell with MSVC, Git, CMake 3.24+ and Ninja. Use a fresh build directory when the registration patch changes. To use a previously downloaded copy of the same source archive, add `-DADA_LLAMA_ARCHIVE=path/to/archive.tar.gz` to the configure command.
+Run from the Ada Turbo root in x64 Developer PowerShell with MSVC, Git, CMake 3.24+ and Ninja. On either platform, use a fresh build directory when the registration patch changes. CMake checks the extracted source against the current patch. To use a previously downloaded copy of the same archive, add `-DADA_LLAMA_ARCHIVE=build/llama-b13368.tar.gz` to the configure command. Local paths can be absolute or relative to the Ada Turbo root.
 
-The tested Windows build reused the CUDA 13.5 backend and runtime libraries from the official [b13368 Windows x64 CUDA release](https://github.com/ggml-org/llama.cpp/releases/tag/b13368). Put the server release and its matching CUDA runtime in the same directory. Set `$release` to that directory if it is outside your search path.
+The tested Windows build reused the CUDA 13.5 backend and runtime libraries from the official [b13368 Windows x64 CUDA release](https://github.com/ggml-org/llama.cpp/releases/tag/b13368). Put the server release and its matching CUDA runtime in the same directory. If `llama-server.exe` is outside your search path, replace the first line with `$release = 'path/to/release'`. For a CPU-only build, skip that line and the DLL copy loop, and omit `-DGGML_BACKEND_DL=ON`.
 
 ```powershell
 $release = Split-Path (Get-Command llama-server.exe).Source

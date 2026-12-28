@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 
-from llama_bench import NGRAM_OPTIONS, local_server, sha256_file, tasks, validate_paths
+from llama_bench import CONTEXT_SIZE, NGRAM_OPTIONS, local_server, sha256_file, tasks, validate_paths, write_report
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 from ada_turbo import write_ids, write_views  # noqa: E402
@@ -69,7 +69,7 @@ def main():
     report = {"model": args.model.name, "sha256": sha256_file(args.model), "bytes": args.model.stat().st_size,
               "harness_sha256": sha256_file(Path(__file__)),
               "shared_sha256": sha256_file(Path(__file__).with_name("llama_bench.py")),
-              "context": 4096, "reasoning_effort": "minimal", "ngram_simple": args.ngram,
+              "context": CONTEXT_SIZE, "reasoning_effort": "minimal", "ngram_simple": args.ngram,
               "replay_executable": args.replay.name if args.replay else None, "runs": []}
     options = ["--reasoning-effort", "minimal", "--reasoning-format", "deepseek"]
     if args.ngram:
@@ -82,11 +82,7 @@ def main():
         for _ in range(args.rounds):
             for task in tasks():
                 report["runs"].append(run_task(request, args.replay, *task))
-    output = json.dumps(report, indent=2) + "\n"
-    if args.output:
-        args.output.write_text(output, encoding="utf-8")
-    else:
-        sys.stdout.write(output)
+    write_report(report, args.output)
     if not all(row["match"] and row["finish"] == "stop" for row in [report["warmup"], *report["runs"]]):
         raise SystemExit("One or more answers failed the exact JSON or natural stop check")
 

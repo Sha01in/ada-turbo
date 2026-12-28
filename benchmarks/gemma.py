@@ -7,10 +7,12 @@ from statistics import median
 import sys
 import time
 
-from llama_bench import BATCH_SIZE, NGRAM_OPTIONS, local_server, sha256_file, tasks, validate_paths
+from llama_bench import (BATCH_SIZE, CONTEXT_SIZE, NGRAM_OPTIONS, UBATCH_SIZE, local_server,
+                         sha256_file, tasks, validate_paths, write_report)
 
 MTP_WIDTH = 3
 SERVER_OPTIONS = ("--reasoning", "off", "--jinja", "--swa-full", "-lv", "4")
+SAMPLING = {"temperature": 0, "seed": 771, "n_predict": 300, "cache_prompt": False}
 
 
 def edits():
@@ -37,8 +39,7 @@ def tokenize(request, text):
 
 
 def complete(request, ids, *, slot=None):
-    payload = {"prompt": ids, "return_tokens": True, "temperature": 0, "seed": 771, "n_predict": 300,
-               "stream": False, "cache_prompt": False}
+    payload = {"prompt": ids, "return_tokens": True, "stream": False, **SAMPLING}
     if slot is not None:
         payload["id_slot"] = slot
     start = time.perf_counter()
@@ -101,6 +102,19 @@ def summarize(runs):
     return summary
 
 
+def server_fingerprint(server):
+    # The Windows and Linux server launchers delegate to shared libraries.
+    directory = server.resolve().parent
+    adjacent = {}
+    for stem in ("llama-server-impl", "llama-common", "llama", "ggml", "ggml-base", "ggml-cuda"):
+        for name in (f"{stem}.dll", f"lib{stem}.so", f"lib{stem}.so.1"):
+            path = directory / name
+            if path.is_file():
+                adjacent[name] = sha256_file(path)
+                break
+    return {"name": server.name, "sha256": sha256_file(server), "adjacent_sha256": adjacent}
+
+
 def benchmark(args):
     def checkpoint(path):
         return {"name": path.name, "bytes": path.stat().st_size, "sha256": sha256_file(path)}
@@ -114,27 +128,48 @@ def benchmark(args):
     integration = here.parent / "integrations/llama.cpp"
     sources = (here / "gemma.py", here / "llama_bench.py", here.parent / "include/ada_turbo/prompt_index.hpp",
                integration / "ada-draft.hpp", integration / "register.patch", integration / "CMakeLists.txt")
-    report = {"model": checkpoint(args.model), "assistant": checkpoint(args.assistant),
+    programs = {"server": args.server}
+    if args.stock_server:
+        programs["stock_server"] = args.stock_server
+    baseline = "stock_server" if args.stock_server else "server"
+    servers = {role: server_fingerprint(path) for role, path in programs.items()}
+    order = list(modes)
+    if args.reverse:
+        order.reverse()
+    report = {"model": checkpoint(args.model), "assistant": checkpoint(args.assistant), "servers": servers,
               "source_sha256": {p.name: sha256_file(p) for p in sources},
               "rounds": args.rounds, "ada_width": args.ada_width, "mtp_width": MTP_WIDTH,
               "ngram_options": NGRAM_OPTIONS,
-              "context": 4096, "prompts": {}, "modes": {}}
+              "context": CONTEXT_SIZE, "batch": BATCH_SIZE, "ubatch": UBATCH_SIZE,
+              "sampling": SAMPLING, "server_options": SERVER_OPTIONS, "prompts": {}, "order": order, "modes": {}}
     prompts = {}
     references = {}
-    for mode, flags in modes.items():
-        server = args.stock_server if mode == "none" and args.stock_server else args.server
+
+    def render_prompts(request):
+        for name, text, expected in edits():
+            ids = tokenize(request, text)
+            prompts[name] = (ids, expected)
+            report["prompts"][name] = {"length": len(ids), "sha256": id_digest(ids)}
+
+    if args.reverse:
+        # Collect greedy references before timing the speculative modes. The
+        # measured baseline starts a fresh server with the same warmup as usual.
+        with local_server(programs[baseline], args.model, SERVER_OPTIONS) as (request, _):
+            render_prompts(request)
+            rows = [measure(request, "none", name, *prompt, references) for name, prompt in prompts.items()]
+            report["reference"] = rows
+
+    for mode in order:
+        role = baseline if mode == "none" else "server"
         options = list(SERVER_OPTIONS)
         if mode != "none":
-            options.extend(["--spec-type", mode, *flags])
-        with local_server(server, args.model, options) as (request, load_s):
-            entry = {"build": request("/props")["build_info"], "load_s": round(load_s, 3),
+            options.extend(["--spec-type", mode, *modes[mode]])
+        with local_server(programs[role], args.model, options) as (request, load_s):
+            entry = {"server": role, "build": request("/props")["build_info"], "load_s": round(load_s, 3),
                      "warmup": [], "runs": []}
             report["modes"][mode] = entry
-            if mode == "none":
-                for name, text, expected in edits():
-                    ids = tokenize(request, text)
-                    prompts[name] = (ids, expected)
-                    report["prompts"][name] = {"length": len(ids), "sha256": id_digest(ids)}
+            if not prompts:
+                render_prompts(request)
             names = list(prompts)
             for round_id in range(args.rounds + 1):
                 rows = entry["runs"] if round_id else entry["warmup"]
@@ -147,7 +182,8 @@ def benchmark(args):
             entry["summary"] = summarize(entry["runs"])
             entry["verified"] = (all(passed(row) for row in entry["warmup"] + entry["runs"])
                                  and (mode == "none" or any(s["drafted"] for s in entry["summary"].values())))
-    report["verified"] = all(entry["verified"] for entry in report["modes"].values())
+    report["verified"] = (all(passed(row) for row in report.get("reference", []))
+                          and all(entry["verified"] for entry in report["modes"].values()))
     return report
 
 
@@ -163,6 +199,7 @@ def parse_args(argv=None):
     parser.add_argument("--stock-server", type=Path, help="Optional unmodified binary for the no-draft baseline")
     parser.add_argument("--ada-width", type=int, default=16)
     parser.add_argument("--hybrid", action="store_true", help="Also try Ada Turbo with MTP fallback on a miss")
+    parser.add_argument("--reverse", action="store_true", help="Reverse timed mode order after a greedy reference pass")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--output", type=Path, help="Save JSON here instead of stdout")
     args = parser.parse_args(argv)
@@ -171,17 +208,15 @@ def parse_args(argv=None):
     validate_paths(parser, args, checkpoints=("model", "assistant"), programs=("server", "stock_server"))
     if args.model.samefile(args.assistant):
         parser.error("--assistant must differ from --model")
+    if args.stock_server and args.server.samefile(args.stock_server):
+        parser.error("--stock-server must differ from --server. Omit it to use one binary for all modes.")
     return args
 
 
 def main():
     args = parse_args()
     report = benchmark(args)
-    output = json.dumps(report, indent=2) + "\n"
-    if args.output:
-        args.output.write_text(output, encoding="utf-8")
-    else:
-        sys.stdout.write(output)
+    write_report(report, args.output)
     if not report["verified"]:
         raise SystemExit("Check JSON correctness, stop reason, token equality and draft activity in the report")
 

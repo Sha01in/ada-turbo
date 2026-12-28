@@ -124,9 +124,18 @@ $assistant = Join-Path $snapshot 'MTP/mtp-gemma-4-E4B-it-Q8_0.gguf'
 python.exe benchmarks/gemma.py --server $server --model $model --assistant $assistant --rounds 5 --hybrid --output results/gemma.json
 ```
 
+On Linux, set `snapshot` to the directory containing the local GGUF files.
+
+```sh
+snapshot=./models
+python3 benchmarks/gemma.py --server build/ada-server/bin/llama-server \
+    --model "$snapshot/gemma-4-E4B-it-Q4_K_M.gguf" --assistant "$snapshot/MTP/mtp-gemma-4-E4B-it-Q8_0.gguf" \
+    --rounds 5 --hybrid --output results/gemma.json
+```
+
 With a llama.cpp model cache, set `$snapshot` to the local directory ending in `models--unsloth--gemma-4-E4B-it-GGUF/snapshots/bfc15c382204943c3a8fff0c750b94ae2364d7a3`. Check the server logs for the GPU name and the number of layers offloaded. A CPU run can pass the correctness checks.
 
-The [harness](gemma.py) starts one authenticated, offline loopback server at a time. Every mode uses the same binary by default. To check against a separate upstream build, add `--stock-server` with the path to its executable. Only the baseline uses that executable.
+The [harness](gemma.py) starts one authenticated, offline loopback server at a time. Every mode uses the same binary by default. To check against a separate upstream build, add `--stock-server` with the path to its executable. Only greedy decoding uses that executable. The report identifies each executable by name and SHA-256 and hashes adjacent llama.cpp and ggml libraries when present. These hashes describe files on disk. The loader may use libraries from elsewhere. The separate `source_sha256` field describes the current checkout.
 
 | Mode | Proposal source |
 | --- | --- |
@@ -138,7 +147,9 @@ The [harness](gemma.py) starts one authenticated, offline loopback server at a t
 
 The baseline renders the three generated edit prompts once using the model template with thinking disabled. All modes receive those same token IDs, including the initial special token. Every request uses a 4,096-token slot, Flash Attention, full sliding-window cache, temperature zero, seed 771, no prompt reuse and a 300-token generation limit. Each server warms up on every edit before timed rounds rotate the task order.
 
-The report separates server startup, warmups and timed requests. Wall time covers the local `/completion` round trip, including prefill, drafting, target verification and response parsing. Template rendering and initial tokenization are outside the timer. Decode rates come from llama.cpp. Acceptance is total accepted draft tokens divided by total proposed tokens for that edit across measured rounds. Hybrid counts combine both drafters. Inspect the server's per-drafter statistics for the split.
+To check for timing drift, repeat the command with `--reverse` and a different output file. This runs the timed modes in reverse order. A separate greedy pass collects reference IDs first. That pass appears under `reference` and is excluded from the timing summaries. The measured baseline starts a fresh server and must reproduce the same IDs.
+
+The report separates server startup, warmups and timed requests. Wall time covers the local `/completion` round trip, including prefill, drafting, target verification and response parsing. Template rendering and initial tokenization are outside the timer. Decode rates come from llama.cpp. Acceptance is total accepted draft tokens divided by total proposed tokens for that edit across measured rounds. Hybrid counts combine both drafters. To confirm that both proposed tokens, check for positive `#gen tokens` in the hybrid server's separate `statistics` lines for `ada-turbo` and `draft-mtp`.
 
 The harness verifies parsed JSON, natural stops, full prompt evaluation and exact generated IDs through the stop token against the first greedy response for each edit. It fails if a speculative mode never drafts during timed requests. Reports include token sequence hashes and the first differing position on a mismatch. They omit prompt IDs, response text and local directories. Keep raw server logs private.
 

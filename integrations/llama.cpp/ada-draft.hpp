@@ -25,6 +25,9 @@ struct ada_prompt_draft final : common_speculative_impl {
     }
 
     void begin(llama_seq_id id, const llama_tokens & prompt) override {
+        if (id < 0 || static_cast<size_t>(id) >= slots.size()) {
+            return;
+        }
         auto & slot = slots[id];
         slot.index.reset();
         slot.prompt_size = prompt.size();
@@ -47,7 +50,7 @@ struct ada_prompt_draft final : common_speculative_impl {
     }
 
     void draft(common_speculative_draft_params_vec & requests) override {
-        for (size_t i = 0; i < requests.size(); ++i) {
+        for (size_t i = 0; i < std::min(requests.size(), slots.size()); ++i) {
             auto & req = requests[i];
             const auto & slot = slots[i];
             if (!req.drafting || !slot.index || n_max <= 0 || req.prompt->size() < slot.prompt_size) {
