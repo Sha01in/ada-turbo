@@ -2,6 +2,8 @@
 
 Ada Turbo explores two parts of speculative decoding on an RTX 4070 Ti. A C++20 matcher proposes tokens from copies of the prompt in different formats. A CUDA kernel evaluates several positions at once with packed 4-bit weights.
 
+[Blackwell Turbo](https://github.com/qazi0/blackwell-turbo) by [@qazi0](https://github.com/qazi0) inspired the experiments with different prompt formats.
+
 The matcher and kernel are standalone experiments. The included llama.cpp benchmark runs an unmodified server, then replays its visible answers offline. **An end-to-end inference speedup has yet to be measured.**
 
 [Measurements](benchmarks/RESULTS.md) · [Reproduce the experiments](benchmarks/README.md) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)
@@ -78,6 +80,6 @@ See the [full results and limitations](benchmarks/RESULTS.md) for controls, nume
 
 ## Origins and license
 
-[Blackwell Turbo](https://github.com/qazi0/blackwell-turbo) inspired the prompt-format experiments. Ada Turbo was written independently and uses its own generated fixtures. This repository includes no Blackwell Turbo source, benchmark files or model weights.
+Ada Turbo was written independently and uses its own generated fixtures. This repository includes no Blackwell Turbo source, benchmark files or model weights.
 
 Ada Turbo is available under the [MIT License](LICENSE). External tools and checkpoints retain their own terms.
