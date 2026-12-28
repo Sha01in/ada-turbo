@@ -135,8 +135,9 @@ def crossover_summary(reports):
 def inkling_summary(reports):
     """Keep paired edits comparable and preserve different generation lengths."""
     fields = "model sha256 bytes build context reasoning_effort replay_executable"
-    if any("harness_sha256" in r for r in reports):
-        fields += " harness_sha256"
+    for digest in ("harness_sha256", "shared_sha256"):
+        if any(digest in r for r in reports):
+            fields += " " + digest
     info = common(reports, fields)
     info.update(modes={}, tasks={})
     task_order = [row["task"] for row in reports[0]["runs"]]

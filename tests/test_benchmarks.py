@@ -1,5 +1,5 @@
 """Exercise the offline benchmark contract without a checkpoint or a GPU."""
-from contextlib import redirect_stderr
+from contextlib import contextmanager, redirect_stderr
 import io
 import json
 import os
@@ -10,7 +10,9 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
+import gemma  # noqa: E402
 import inkling  # noqa: E402
+import llama_bench  # noqa: E402
 from summarize import crossover_summary, gpu_summary, inkling_summary  # noqa: E402
 
 
@@ -52,14 +54,15 @@ class InklingTests(unittest.TestCase):
         args = inkling.parse_args(self.argv + ["--ngram"])
         cache = str(self.model.parent / "cache")
         with (patch.dict(os.environ, LLAMA_CACHE=cache, LLAMA_ARG_HOST="0.0.0.0"),
-              patch.object(inkling.subprocess, "Popen") as launch,
-              patch.object(inkling.urllib.request, "build_opener") as opener):
+              patch.object(llama_bench.subprocess, "Popen") as launch,
+              patch.object(llama_bench.urllib.request, "build_opener") as opener):
             server = launch.return_value
             server.poll.return_value = None
             http = opener.return_value
             http.open.side_effect = [io.BytesIO(b'{"status":"ok"}'), TimeoutError("inference")]
             with self.assertRaisesRegex(TimeoutError, "inference"):
-                with inkling.local_server(args) as (request, _):
+                flags = ["--spec-type", "ngram-simple", *llama_bench.NGRAM_OPTIONS]
+                with llama_bench.local_server(args.server, args.model, flags) as (request, _):
                     request("/v1/chat/completions", {})
             server.terminate.assert_called_once()
             server.wait.assert_called_once()
@@ -96,6 +99,114 @@ class InklingTests(unittest.TestCase):
                     self.assertNotIn("internal-test-string", json.dumps(result))
                     self.assertNotIn("content", result)
                     self.assertNotIn("replay", result)
+
+
+class GemmaTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.model = Path(temp.name) / "target.gguf"
+        self.assistant = Path(temp.name) / "assistant.gguf"
+        self.model.touch()
+        self.assistant.touch()
+        self.argv = ["--server", sys.executable, "--model", str(self.model),
+                     "--assistant", str(self.assistant), "--rounds", "2"]
+
+    def test_distinct_checkpoints_and_width(self):
+        for extra in (["--assistant", str(self.model)], ["--assistant", sys.executable],
+                      ["--ada-width", "0"], ["--stock-server", str(self.model.parent)]):
+            with self.subTest(extra=extra), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                gemma.parse_args(self.argv + extra)
+
+    @staticmethod
+    def completion(mode="none"):
+        return {"generation_settings": {"speculative.types": mode}, "tokens": [27, 106],
+                "tokens_predicted": 2, "content": '{"answer": 42}', "stop_type": "eos", "truncated": False,
+                "timings": {"prompt_n": 3, "cache_n": 0, "predicted_n": 2, "predicted_per_second": 100}}
+
+    def test_token_equality_includes_stop_and_is_independent_of_content(self):
+        response = self.completion()
+        refs = {}
+
+        def measure():
+            return gemma.measure(lambda *_: response, "none", "test", [2, 6, 8], {"answer": 42}, refs)
+
+        self.assertTrue(gemma.passed(measure()))
+        response["tokens"] = [27, 1]
+        row = measure()
+        self.assertTrue(row["match"])
+        self.assertFalse(gemma.passed(row))
+        self.assertEqual(row["first_mismatch"], 1)
+        response["tokens"] = [27, 106]
+        for field, value in (("stop_type", "limit"), ("truncated", True), ("content", "malformed")):
+            with self.subTest(field=field), patch.dict(response, {field: value}):
+                row = measure()
+                self.assertTrue(row["token_match"])
+                self.assertFalse(gemma.passed(row))
+
+    def test_reject_incomplete_samples_and_unexpected_mode(self):
+        for change in ({"tokens": []}, {"tokens_predicted": 1},
+                       {"generation_settings": {"speculative.types": "none,draft-mtp"}},
+                       {"timings": dict(self.completion()["timings"], cache_n=2)},
+                       {"timings": dict(self.completion()["timings"], draft_n_accepted=2)}):
+            response = dict(self.completion(), **change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gemma.measure(lambda *_: response, "none", "test", [2, 6, 8], {}, {})
+
+    def test_modes_reuse_prompt_ids_and_exclude_warmups(self):
+        cases = list(gemma.edits())
+        prompts = []
+        modes = []
+
+        @contextmanager
+        def launch(server, model, flags):
+            mode = flags[flags.index("--spec-type") + 1] if "--spec-type" in flags else "none"
+            modes.append(mode)
+            self.assertEqual(model, self.model)
+            self.assertEqual(self.assistant in flags, "draft-mtp" in mode)
+            if "ada-turbo" in mode:
+                self.assertEqual(flags[flags.index("--spec-ada-n-max") + 1], "12")
+            if "draft-mtp" in mode:
+                self.assertEqual(flags[flags.index("--spec-draft-n-max") + 1], "3")
+            calls = []
+
+            def request(path, payload=None):
+                if path == "/props":
+                    return {"build_info": "test"}
+                if path == "/apply-template":
+                    self.assertEqual(mode, "none")
+                    return {"prompt": payload["messages"][0]["content"]}
+                if path == "/tokenize":
+                    self.assertTrue(payload["add_special"] and payload["parse_special"])
+                    prompts.append(payload["content"])
+                    return {"tokens": [2, 105, len(prompts) - 1]}
+                self.assertEqual(path, "/completion")
+                self.assertEqual(payload["temperature"], 0)
+                self.assertTrue(payload["return_tokens"])
+                self.assertFalse(payload["cache_prompt"])
+                index = payload["prompt"][-1]
+                self.assertEqual(payload["prompt"], [2, 105, index])
+                calls.append(index)
+                result = self.completion("none," + mode)
+                result["content"] = json.dumps(cases[index][2])
+                if mode != "none" and (mode != "ada-turbo" or len(calls) <= 3):
+                    result["timings"].update(draft_n=3, draft_n_accepted=1)
+                return result
+
+            yield request, 0.5
+            self.assertEqual(sorted(calls), sorted([0, 1, 2] * 3))
+
+        with patch.object(gemma, "local_server", launch), redirect_stderr(io.StringIO()):
+            report = gemma.benchmark(gemma.parse_args(self.argv + ["--hybrid", "--ada-width", "12"]))
+        self.assertEqual(modes, ["none", "ngram-simple", "draft-mtp", "ada-turbo", "ada-turbo,draft-mtp"])
+        self.assertEqual(prompts, [text for _, text, _ in cases])
+        self.assertTrue(report["modes"]["draft-mtp"]["verified"])
+        self.assertEqual(report["modes"]["draft-mtp"]["summary"]["loop"]["drafted"], 6)
+        # The Ada test double only drafted during warmup.
+        self.assertFalse(report["modes"]["ada-turbo"]["verified"])
+        self.assertFalse(report["verified"])
+        self.assertNotIn("def route", json.dumps(report))
+        self.assertNotIn(str(self.model.parent), json.dumps(report))
 
 
 class SummaryTests(unittest.TestCase):
@@ -190,6 +301,8 @@ class SummaryTests(unittest.TestCase):
             dict(row, timings=dict(timings, predicted_n=17, draft_n=7, draft_n_accepted=4))])
         tasks = inkling_summary([report, ngram])["tasks"]
         self.assertEqual(tasks["edit"]["ngram"]["predicted_n"], 17)
+        with self.assertRaisesRegex(ValueError, "shared_sha256"):
+            inkling_summary([dict(report, shared_sha256="one"), dict(ngram, shared_sha256="two")])
         for change in ({"match": False}, {"finish": "length"}, {"visible_sha256": "two"},
                        {"timings": dict(timings, cache_n=1)}):
             with self.subTest(change=change), self.assertRaises(ValueError):

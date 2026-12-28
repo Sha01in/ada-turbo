@@ -112,6 +112,36 @@ All dimensions must be positive and the column count must be divisible by 128. V
 
 [`verify_greedy`](../python/ada_turbo/verify.py) takes a draft of `n` token IDs and an `(n + 1) × vocabulary` matrix of causal logits. Row `i` predicts the next token after the accepted history and `draft[:i]`. The last row supplies a bonus prediction. The result is a vector padded with −1 and a scalar committed length on the input device. It commits through the first correction, the bonus token or the specified EOS. The caller manages cache rollback, generation limits and additional stop conditions.
 
+## Live Gemma 4 E4B
+
+Build the [optional llama.cpp server](../integrations/llama.cpp/README.md) first. The build downloads the pinned llama.cpp source. The benchmark uses existing local GGUF files for the [Gemma 4 E4B IT Q4_K_M target and Q8_0 assistant](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/tree/bfc15c382204943c3a8fff0c750b94ae2364d7a3). Keep the assistant in its `MTP` subdirectory or pass its actual location.
+
+```powershell
+$server = 'build/ada-server/bin/llama-server.exe'
+$snapshot = './models'
+$model = Join-Path $snapshot 'gemma-4-E4B-it-Q4_K_M.gguf'
+$assistant = Join-Path $snapshot 'MTP/mtp-gemma-4-E4B-it-Q8_0.gguf'
+python.exe benchmarks/gemma.py --server $server --model $model --assistant $assistant --rounds 5 --hybrid --output results/gemma.json
+```
+
+With a llama.cpp model cache, set `$snapshot` to the local directory ending in `models--unsloth--gemma-4-E4B-it-GGUF/snapshots/bfc15c382204943c3a8fff0c750b94ae2364d7a3`. Check the server logs for the GPU name and the number of layers offloaded. A CPU run can pass the correctness checks.
+
+The [harness](gemma.py) starts one authenticated, offline loopback server at a time. Every mode uses the same binary by default. To check against a separate upstream build, add `--stock-server` with the path to its executable. Only the baseline uses that executable.
+
+| Mode | Proposal source |
+| --- | --- |
+| `none` | Standard greedy decoding |
+| `ngram-simple` | llama.cpp four-token lookup, up to 16 tokens |
+| `draft-mtp` | Gemma assistant, up to three tokens |
+| `ada-turbo` | Raw and JSON-escaped prompt views, up to 16 tokens by default. Adjust with `--ada-width` |
+| `ada-turbo,draft-mtp` | Optional `--hybrid` run. Try the assistant on a prompt miss |
+
+The baseline renders the three generated edit prompts once using the model template with thinking disabled. All modes receive those same token IDs, including the initial special token. Every request uses a 4,096-token slot, Flash Attention, full sliding-window cache, temperature zero, seed 771, no prompt reuse and a 300-token generation limit. Each server warms up on every edit before timed rounds rotate the task order.
+
+The report separates server startup, warmups and timed requests. Wall time covers the local `/completion` round trip, including prefill, drafting, target verification and response parsing. Template rendering and initial tokenization are outside the timer. Decode rates come from llama.cpp. Acceptance is total accepted draft tokens divided by total proposed tokens for that edit across measured rounds. Hybrid counts combine both drafters. Inspect the server's per-drafter statistics for the split.
+
+The harness verifies parsed JSON, natural stops, full prompt evaluation and exact generated IDs through the stop token against the first greedy response for each edit. It fails if a speculative mode never drafts during timed requests. Reports include token sequence hashes and the first differing position on a mismatch. They omit prompt IDs, response text and local directories. Keep raw server logs private.
+
 ## Local Inkling checks
 
 This optional benchmark needs a local [llama.cpp build with Inkling support](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) and a GGUF you already have permission to use. We used the text model [Inkling 2 Mini UD-IQ2_XXS](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/tree/8078d149286eec7193795413b9e0643da6d11fa1) with CUDA 13.5. The recorded build understands `inkling2_loop`, `--load-mode none` and `--reasoning-effort minimal`. Other builds may use different options.

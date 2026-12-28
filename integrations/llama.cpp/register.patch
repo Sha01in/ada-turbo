@@ -1,0 +1,104 @@
+--- a/common/common.h
++++ b/common/common.h
+@@ -193,4 +193,5 @@
+     COMMON_SPECULATIVE_TYPE_NGRAM_MOD,
+     COMMON_SPECULATIVE_TYPE_NGRAM_CACHE,    // self-speculative decoding with 3-level n-gram cache
++    COMMON_SPECULATIVE_TYPE_ADA,
+     COMMON_SPECULATIVE_TYPE_COUNT           // number of types, unknown type
+ };
+@@ -406,4 +407,6 @@
+     common_params_speculative_draft draft;
+
++    int32_t ada_n_max = 16;
++
+     common_params_speculative_ngram_mod ngram_mod;
+     common_params_speculative_ngram_map ngram_simple;
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -4384,4 +4384,14 @@
+     ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_TYPE"));
+     add_opt(common_arg(
++        {"--spec-ada-n-max"}, "N",
++        string_format("maximum prompt tokens to draft with ada-turbo (default: %d)", params.speculative.ada_n_max),
++        [](common_params & params, int value) {
++            if (value < 1) {
++                throw std::invalid_argument("ada-turbo draft length must be positive");
++            }
++            params.speculative.ada_n_max = value;
++        }
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SERVER}));
++    add_opt(common_arg(
+         {"--spec-ngram-mod-n-min"}, "N",
+         string_format("minimum number of ngram tokens to use for ngram-based speculative decoding (default: %d)", params.speculative.ngram_mod.n_min),
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -79,4 +79,5 @@
+     {"draft-dflash2",  COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2},
+     {"draft-lilicorr", COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR},
++    {"ada-turbo",      COMMON_SPECULATIVE_TYPE_ADA},
+     {"ngram-simple",   COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE},
+     {"ngram-map-k",    COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K},
+@@ -217,4 +218,6 @@
+     virtual void set_state(llama_seq_id /*seq_id*/, const std::vector<uint8_t> & /*data*/) {}
+ };
++
++#include "ada-draft.hpp"
+
+ struct common_speculative_impl_draft_simple : public common_speculative_impl {
+@@ -2985,4 +2988,5 @@
+         case COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2:  return "draft-dflash2";
+         case COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR: return "draft-lilicorr";
++        case COMMON_SPECULATIVE_TYPE_ADA:            return "ada-turbo";
+         case COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE:   return "ngram-simple";
+         case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K:    return "ngram-map-k";
+@@ -3077,4 +3081,7 @@
+             case COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR:
+                 n_max = std::max(n_max, std::max(0, spec->draft.n_max));
++                break;
++            case COMMON_SPECULATIVE_TYPE_ADA:
++                n_max = std::max(n_max, spec->ada_n_max);
+                 break;
+             case COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE:
+@@ -3381,8 +3388,9 @@
+
+         // when adding a new type - update here the logic above
+-        static_assert(COMMON_SPECULATIVE_TYPE_COUNT == 13);
++        static_assert(COMMON_SPECULATIVE_TYPE_COUNT == 14);
+
+         // this list here defines the priority of the speculators
+         // the one with highest priority are listed first
++        add_config_if_enabled(COMMON_SPECULATIVE_TYPE_ADA);
+         add_config_if_enabled(COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE);
+         add_config_if_enabled(COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K);
+@@ -3457,4 +3465,11 @@
+                 break;
+             }
++            case COMMON_SPECULATIVE_TYPE_ADA: {
++                if (!config.params.draft.ctx_tgt) {
++                    throw std::runtime_error("ada-turbo requires the target context");
++                }
++                impls.push_back(std::make_unique<ada_prompt_draft>(config.params, n_seq));
++                break;
++            }
+             case COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE: {
+                 common_ngram_map ngram_map = get_common_ngram_map(config.type, config.params.ngram_simple);
+@@ -3510,4 +3525,5 @@
+         switch (impl->type) {
+             case COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK:
++            case COMMON_SPECULATIVE_TYPE_ADA:
+             case COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE:
+             case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K:
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1378,4 +1378,5 @@
+
+         add_bos_token = llama_vocab_get_add_bos(vocab);
++        params_base.speculative.draft.ctx_tgt = ctx_tgt;
+
+         if (has_spec) {
+@@ -1405,5 +1406,4 @@
+                 }
+
+-                params_base.speculative.draft.ctx_tgt = ctx_tgt;
+                 params_base.speculative.draft.ctx_dft = ctx_dft;
+             }
