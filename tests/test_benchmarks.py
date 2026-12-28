@@ -113,8 +113,11 @@ class GemmaTests(unittest.TestCase):
                      "--assistant", str(self.assistant), "--rounds", "2"]
 
     def test_distinct_checkpoints_and_width(self):
+        width = llama_bench.BATCH_SIZE - 1
+        self.assertEqual(gemma.parse_args(self.argv + ["--ada-width", str(width)]).ada_width, width)
         for extra in (["--assistant", str(self.model)], ["--assistant", sys.executable],
-                      ["--ada-width", "0"], ["--stock-server", str(self.model.parent)]):
+                      ["--ada-width", "0"], ["--ada-width", str(llama_bench.BATCH_SIZE)],
+                      ["--stock-server", str(self.model.parent)]):
             with self.subTest(extra=extra), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 gemma.parse_args(self.argv + extra)
 

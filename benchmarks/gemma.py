@@ -7,9 +7,10 @@ from statistics import median
 import sys
 import time
 
-from llama_bench import NGRAM_OPTIONS, local_server, sha256_file, tasks, validate_paths
+from llama_bench import BATCH_SIZE, NGRAM_OPTIONS, local_server, sha256_file, tasks, validate_paths
 
 MTP_WIDTH = 3
+SERVER_OPTIONS = ("--reasoning", "off", "--jinja", "--swa-full", "-lv", "4")
 
 
 def edits():
@@ -35,9 +36,11 @@ def tokenize(request, text):
     return request("/tokenize", {"content": prompt, "add_special": True, "parse_special": True})["tokens"]
 
 
-def complete(request, ids):
+def complete(request, ids, *, slot=None):
     payload = {"prompt": ids, "return_tokens": True, "temperature": 0, "seed": 771, "n_predict": 300,
                "stream": False, "cache_prompt": False}
+    if slot is not None:
+        payload["id_slot"] = slot
     start = time.perf_counter()
     result = request("/completion", payload)
     return result, (time.perf_counter() - start) * 1000
@@ -120,7 +123,7 @@ def benchmark(args):
     references = {}
     for mode, flags in modes.items():
         server = args.stock_server if mode == "none" and args.stock_server else args.server
-        options = ["--reasoning", "off", "--jinja", "--swa-full", "-lv", "4"]
+        options = list(SERVER_OPTIONS)
         if mode != "none":
             options.extend(["--spec-type", mode, *flags])
         with local_server(server, args.model, options) as (request, load_s):
@@ -148,19 +151,23 @@ def benchmark(args):
     return report
 
 
-def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def add_server_arguments(parser):
     parser.add_argument("--server", type=Path, required=True, help="Local llama-server built with Ada Turbo")
-    parser.add_argument("--stock-server", type=Path, help="Optional unmodified binary for the no-draft baseline")
     parser.add_argument("--model", type=Path, required=True, help="Local Gemma 4 E4B IT GGUF")
     parser.add_argument("--assistant", type=Path, required=True, help="Matching local Gemma MTP assistant GGUF")
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_server_arguments(parser)
+    parser.add_argument("--stock-server", type=Path, help="Optional unmodified binary for the no-draft baseline")
     parser.add_argument("--ada-width", type=int, default=16)
     parser.add_argument("--hybrid", action="store_true", help="Also try Ada Turbo with MTP fallback on a miss")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--output", type=Path, help="Save JSON here instead of stdout")
     args = parser.parse_args(argv)
-    if args.ada_width < 1:
-        parser.error("--ada-width must be positive")
+    if not 1 <= args.ada_width < BATCH_SIZE:
+        parser.error(f"--ada-width must be between 1 and {BATCH_SIZE - 1} to fit the benchmark batch")
     validate_paths(parser, args, checkpoints=("model", "assistant"), programs=("server", "stock_server"))
     if args.model.samefile(args.assistant):
         parser.error("--assistant must differ from --model")

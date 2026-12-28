@@ -142,6 +142,14 @@ The report separates server startup, warmups and timed requests. Wall time cover
 
 The harness verifies parsed JSON, natural stops, full prompt evaluation and exact generated IDs through the stop token against the first greedy response for each edit. It fails if a speculative mode never drafts during timed requests. Reports include token sequence hashes and the first differing position on a mismatch. They omit prompt IDs, response text and local directories. Keep raw server logs private.
 
+The benchmark uses a 512-token batch, leaving room for `--ada-width` from 1 to 511. To check [server limits](../integrations/llama.cpp/README.md#run-the-server) separately, use the same three paths.
+
+```powershell
+python.exe tests/test_gemma_limits.py --server $server --model $model --assistant $assistant
+```
+
+This optional test generates fresh greedy references, then checks the exact 12-token prefix at a fixed context limit with Ada alone and with MTP fallback. It also checks that a 33-token batch is rejected for two slots with a maximum draft of 16, and that both slots complete the rewrite at the 34-token minimum.
+
 ## Local Inkling checks
 
 This optional benchmark needs a local [llama.cpp build with Inkling support](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) and a GGUF you already have permission to use. We used the text model [Inkling 2 Mini UD-IQ2_XXS](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/tree/8078d149286eec7193795413b9e0643da6d11fa1) with CUDA 13.5. The recorded build understands `inkling2_loop`, `--load-mode none` and `--reasoning-effort minimal`. Other builds may use different options.

@@ -45,6 +45,8 @@ For an automated comparison, follow the [Gemma benchmark](../../benchmarks/READM
 
 The prompt matcher needs only the target model. To try both drafters, set `$assistant` to the matching MTP GGUF and replace the speculative arguments with `--spec-type 'ada-turbo,draft-mtp' --spec-ada-n-max 16 -md $assistant --spec-draft-n-max 3`. The assistant runs when the matcher returns no draft. After a rejection llama.cpp commits the verified prefix and the target correction before the next lookup.
 
+When Ada Turbo is enabled, each slot needs room in the logical batch for the sampled token and the longest enabled draft. Set `-b` to at least `slots × (1 + maximum draft length)`. For example, two slots with Ada width 16 and MTP width 3 need at least 34 tokens. The server rejects smaller effective batches at startup. With context shifting disabled, it checks the context limit as it emits each verified token.
+
 ## How it works
 
 The [adapter](ada-draft.hpp) builds a [PromptIndex](../../include/ada_turbo/prompt_index.hpp) for each slot when its prompt finishes evaluation. It detokenizes the text and tokenizes the raw and JSON-escaped renderings separately with special-token parsing disabled. Every lookup uses at most 64 generated IDs including the last sampled ID. Reusing a slot replaces its index. The index never learns from an unverified draft.

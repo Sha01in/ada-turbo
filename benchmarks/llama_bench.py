@@ -11,6 +11,7 @@ import time
 import urllib.request
 
 NGRAM_OPTIONS = ("--spec-ngram-simple-size-n", "4", "--spec-ngram-simple-size-m", "16")
+BATCH_SIZE = 512
 
 
 def validate_paths(parser, args, *, checkpoints, programs):
@@ -74,7 +75,7 @@ def tasks():
 
 
 @contextmanager
-def local_server(server, model, options):
+def local_server(server, model, options, *, slots=1, batch=BATCH_SIZE, log=None):
     """One private, text-only local server. Always stop the process we launched."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -90,13 +91,15 @@ def local_server(server, model, options):
             return json.load(response)
 
     cmd = [server, "-m", model, "--offline", "--no-mmproj", "--no-ui", "--host", "127.0.0.1",
-           "--port", port, "-np", "1", "-ngl", "99", "-c", "4096", "-b", "512", "-ub", "256", "-fa", "on",
+           "--port", port, "-np", str(slots), "-ngl", "99", "-c", str(4096 * slots),
+           "-b", str(batch), "-ub", str(min(batch, 256)), "-fa", "on",
            "--fit", "off", "--cache-ram", "0", "--load-mode", "none", "--no-context-shift",
            "--alias", "local-test", *options]
     env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
     env["LLAMA_API_KEY"] = key
     start = time.perf_counter()
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=sys.stderr, env=env,
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log if log is not None else sys.stderr,
+                            stderr=log, env=env,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         while proc.poll() is None:

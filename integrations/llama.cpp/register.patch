@@ -90,15 +90,50 @@
              case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K:
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -1378,4 +1378,5 @@
+@@ -1378,4 +1378,18 @@
 
          add_bos_token = llama_vocab_get_add_bos(vocab);
 +        params_base.speculative.draft.ctx_tgt = ctx_tgt;
++
++        // Each generating slot submits one sampled token plus its entire draft in one batch.
++        const auto & spec_types = params_base.speculative.types;
++        if (std::find(spec_types.begin(), spec_types.end(), COMMON_SPECULATIVE_TYPE_ADA) != spec_types.end()) {
++            const int64_t width = common_speculative_n_max(&params_base.speculative);
++            const int64_t required = (width + 1) * params_base.n_parallel;
++            if (required > llama_n_batch(ctx_tgt)) {
++                SRV_ERR("ada-turbo needs a batch of at least %" PRId64 " tokens for %d slots, got %u. "
++                        "Increase -b or reduce -np or the draft lengths.\n",
++                        required, params_base.n_parallel, llama_n_batch(ctx_tgt));
++                return false;
++            }
++        }
 
          if (has_spec) {
-@@ -1405,5 +1406,4 @@
+@@ -1405,5 +1419,4 @@
                  }
 
 -                params_base.speculative.draft.ctx_tgt = ctx_tgt;
                  params_base.speculative.draft.ctx_dft = ctx_dft;
              }
+@@ -2143,5 +2156,5 @@
+     }
+
+-    bool process_token(completion_token_output & result, server_slot & slot) {
++    bool process_token(completion_token_output & result, server_slot & slot, int n_pending = 0) {
+         // remember which tokens were sampled - used for repetition penalties during sampling
+         const std::string token_str = result.text_to_send;
+@@ -2194,5 +2207,6 @@
+
+         // if context shifting is disabled, make sure that we don't run out of context
+-        if (!params_base.ctx_shift && slot.prompt.n_tokens() + 1 >= slot.n_ctx) {
++        // Verification commits a whole block before emitting its tokens one at a time.
++        if (!params_base.ctx_shift && slot.prompt.n_tokens() - n_pending + 1 >= slot.n_ctx) {
+             slot.truncated      = true;
+             slot.stop           = STOP_TYPE_LIMIT_CONTEXT;
+@@ -5051,5 +5065,5 @@
+                 slot.stats.n_gen += 1;
+
+-                if (!process_token(result, slot)) {
++                if (!process_token(result, slot, (int) (ids.size() - i - 1))) {
+                     slot.print_timings();
+                     send_final_response(slot);
