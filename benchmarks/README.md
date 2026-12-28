@@ -75,6 +75,28 @@ python3 benchmarks/summarize.py gpu results/matrix-{1,2,3}.json > results/matrix
 
 The [summary tool](summarize.py) recomputes medians from raw CUDA-event samples. It pairs times within each process and rejects incompatible kernel hashes, shapes and run settings. Vector reports include both reused and rotating weights. Matrix summaries use the rotating cases. Record the driver, machine load and power settings separately.
 
+### Draft acceptance crossover
+
+Run `make bench-crossover` for one complete sweep in `results/crossover.json`. For five separate processes, use Bash in the same CUDA environment.
+
+```bash
+mkdir -p results
+for run in 1 2 3 4 5; do
+    OMP_NUM_THREADS=2 python3 benchmarks/crossover.py > "results/crossover-$run.json" || exit 1
+done
+python3 benchmarks/summarize.py crossover results/crossover-{1,2,3,4,5}.json > results/crossover-summary.json
+```
+
+The [benchmark](crossover.py) uses a synthetic target. It looks up the previous token's embedding, applies one packed INT4 output projection and picks the highest score. For each draft width it tests every possible number of matching tokens, from an immediate rejection through full acceptance. It changes the first rejected ID in a precomputed greedy sequence. With `a` matches, both paths must commit the same `a + 1` tokens, including a correction or a bonus.
+
+- The serial graphs run exactly `a + 1` dependent lookups, projections and argmax operations, using either vectors or one-row matrices. Each prediction supplies the next input on the GPU.
+- The verification graph reads the starting ID and a supplied draft, projects all positions together and calls [`verify_greedy`](../python/ada_turbo/verify.py). A seven-token draft fills an eight-position tile with its bonus row. An eight-token draft needs a second tile. The same boundary occurs at 15 and 16.
+- Each graph processes four starting IDs in sequence. Times are per starting ID. After timing, the harness overwrites the outputs and checks a fresh replay against an independently stepped reference, including committed lengths and padding. The summary checks that the reference IDs agree across processes.
+
+In each shape, array index `a` is the count of accepted draft tokens. The summary divides the faster serial median by the verification median within each process. Ratios above one favor verification. `first_consistent_win` is the smallest `a` that wins in every process at that count and all larger counts through the width. A tie counts as a loss and `null` means there was no such prefix.
+
+The timer excludes draft generation, host transfers, attention, state maintenance and model loading. These measurements cannot predict an end-to-end language model speedup.
+
 ### Tensor layout and verification
 
 The [binding](../python/ada_turbo/cuda.py) runs on the current stream and requires contiguous, detached tensors on the device where the module was created. Supply separate output storage. Keep the module and buffers alive through CUDA graph replay.

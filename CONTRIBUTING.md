@@ -13,6 +13,7 @@ Run the checks that exercise your change. Include what you ran and what you coul
 | FTLC compatibility | `make check-ftlc` or `.\tools\check-windows.ps1` with FTLC |
 | CUDA projection or Python binding | `make check-gpu` on an `sm_89` GPU |
 | Greedy verification and native proposals | `make check-verify` or `make check-verify-ftlc` |
+| Draft acceptance benchmark | `python3 tests/test_benchmarks.py` and [`make bench-crossover`](benchmarks/README.md#draft-acceptance-crossover) on an `sm_89` GPU |
 | Inkling integration | Run the model-free Python checks first. A [local server check](benchmarks/README.md#local-inkling-checks) is optional. |
 
 The CPU suite compares the bounded matcher with an exhaustive reference on 5,000 generated cases at two optimization levels. The CLI tests cover formatting, file handling and the full token ID range. CUDA tests check layout and numerical error against independent references, batch invariance, buffer boundaries and CUDA graph replay. Verification tests use a synthetic causal target.

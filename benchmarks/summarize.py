@@ -19,6 +19,23 @@ def common(records, fields):
     return shared
 
 
+def timing_medians(cases, rounds):
+    """Return one median per implementation per process, in report order."""
+    names = cases[0]["samples_us"].keys()
+    if any(case["samples_us"].keys() != names for case in cases[1:]):
+        raise ValueError("Cannot combine runs with different implementations")
+    times = {}
+    for name in names:
+        values = []
+        for case in cases:
+            samples = case["samples_us"][name]
+            if len(samples) != rounds or not all(0 < x < math.inf for x in samples):
+                raise ValueError(f"Invalid timing samples for {name}")
+            values.append(median(samples))
+        times[name] = values
+    return times
+
+
 def gpu_summary(reports):
     """Reproduce the vector or matrix measurements in the published reports."""
     info = common(reports, "device sm_count compute_capability l2_bytes torch cuda rounds kernel_sha256")
@@ -45,18 +62,7 @@ def gpu_summary(reports):
         for mode in (("rotating",) if matrix else ("reused", "rotating")):
             cases = [run["cases"][mode] for run in group]
             count = common(cases, "distinct_matrices")["distinct_matrices"]
-            times = {}
-            names = cases[0]["samples_us"].keys()
-            if any(case["samples_us"].keys() != names for case in cases[1:]):
-                raise ValueError("Cannot combine runs with different implementations")
-            for name in names:
-                values = []
-                for case in cases:
-                    samples = case["samples_us"][name]
-                    if len(samples) != reports[0]["rounds"] or not all(0 < x < math.inf for x in samples):
-                        raise ValueError(f"Invalid timing samples for {name}")
-                    values.append(median(samples))
-                times[name] = values
+            times = timing_medians(cases, reports[0]["rounds"])
             if not matrix:
                 launches = common(cases, "launches_per_graph")["launches_per_graph"]
                 info["cases"].append({
@@ -78,6 +84,51 @@ def gpu_summary(reports):
                 ratios = [a / b for a, b in zip(times["aten_int4"], times["packed"], strict=True)]
                 entry["median_paired_aten_over_packed"] = round(median(ratios), 6)
             info["shapes"].append(entry)
+    return info
+
+
+def crossover_summary(reports):
+    """Find the first prefix that wins in every process from there through full acceptance."""
+    info = common(reports, "device sm_count compute_capability l2_bytes torch cuda rounds "
+                           "seed starts widths source_sha256")
+    widths = info["widths"]
+    if not widths or any(type(w) is not int or w < 1 for w in widths) or widths != sorted(set(widths)):
+        raise ValueError("Expected distinct positive draft widths in ascending order")
+    if not reports[0]["runs"]:
+        raise ValueError("Expected at least one output head")
+    fields = "benchmark_wall_s benchmark_cpu_s max_rss_kib peak_torch_allocated_bytes"
+    info["processes"] = [select(r, fields) for r in reports]
+    info["shapes"] = []
+    for group in zip(*(report["runs"] for report in reports), strict=True):
+        shape = common(group, "dtype rows cols packed_bytes reference_sha256")
+        by_process = [{} for _ in group]
+        ratios = {w: [] for w in widths}
+        for accepted, *cases in zip(range(widths[-1] + 1), *(r["cases"] for r in group), strict=True):
+            if common(cases, "accepted")["accepted"] != accepted:
+                raise ValueError("Expected every accepted prefix in order")
+            active = [w for w in widths if w >= accepted]
+            times = timing_medians(cases, info["rounds"])
+            if times.keys() != {"gemv", "matrix", *(f"verify_{w}" for w in active)}:
+                raise ValueError(f"Missing or unexpected implementation at prefix {accepted}")
+            for key, medians in times.items():
+                for process, us in zip(by_process, medians, strict=True):
+                    process.setdefault(key, []).append(round(us, 5))
+            serial = [min(a, b) for a, b in zip(times["gemv"], times["matrix"], strict=True)]
+            for w in active:
+                ratios[w].append([s / v for s, v in zip(serial, times[f"verify_{w}"], strict=True)])
+
+        shape["median_us_by_process"] = by_process
+        shape["drafts"] = []
+        for width, paired in ratios.items():
+            # Ignore isolated wins followed by a loss. Ties are not wins.
+            last_loss = max((i for i, row in enumerate(paired) if min(row) <= 1), default=-1)
+            shape["drafts"].append({
+                "width": width, "first_consistent_win": last_loss + 1 if last_loss < width else None,
+                "median_serial_over_verify": [round(median(row), 6) for row in paired],
+                "min_serial_over_verify": [round(min(row), 6) for row in paired],
+                "max_serial_over_verify": [round(max(row), 6) for row in paired],
+            })
+        info["shapes"].append(shape)
     return info
 
 
@@ -122,14 +173,15 @@ def inkling_summary(reports):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("kind", choices=("gpu", "inkling"))
+    summaries = {"gpu": gpu_summary, "crossover": crossover_summary, "inkling": inkling_summary}
+    cli.add_argument("kind", choices=summaries)
     cli.add_argument("reports", nargs="+", type=Path)
     args = cli.parse_args()
     if len({p.resolve() for p in args.reports}) != len(args.reports):
         cli.error("Provide separate report files")
     try:
         reports = [json.loads(p.read_text(encoding="utf-8-sig")) for p in args.reports]
-        summary = gpu_summary(reports) if args.kind == "gpu" else inkling_summary(reports)
+        summary = summaries[args.kind](reports)
         print(json.dumps(summary, indent=2, allow_nan=False))
     except (KeyError, TypeError, ValueError, OSError) as exc:
         cli.error(f"Cannot summarize {args.kind} reports: {exc}")

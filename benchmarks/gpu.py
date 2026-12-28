@@ -15,6 +15,12 @@ sys.path.insert(0, str(ROOT / "python"))
 from ada_turbo.cuda import W4A16  # noqa: E402
 
 
+def device_info(dev):
+    return {"device": dev.name, "sm_count": dev.multi_processor_count,
+            "compute_capability": [dev.major, dev.minor], "l2_bytes": dev.L2_cache_size,
+            "torch": torch.__version__, "cuda": torch.version.cuda}
+
+
 def sample(rows, cols, dtype):
     # Exact multiples of 1/256 keep even the dense BF16 materialization exact.
     packed = torch.randint(0, 256, (rows, cols // 2), dtype=torch.uint8, device="cuda")
@@ -183,9 +189,7 @@ def main():
     torch.backends.cuda.matmul.allow_tf32 = False
     dev = torch.cuda.get_device_properties(torch.cuda.current_device())
     source = ROOT / "cuda/w4a16.cu"
-    report = {"device": dev.name, "sm_count": dev.multi_processor_count,
-              "compute_capability": [dev.major, dev.minor], "l2_bytes": dev.L2_cache_size,
-              "torch": torch.__version__, "cuda": torch.version.cuda, "rounds": args.rounds,
+    report = {**device_info(dev), "rounds": args.rounds,
               "kernel_sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "runs": []}
     torch.cuda.reset_peak_memory_stats()
     started = time.perf_counter()

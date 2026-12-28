@@ -9,7 +9,7 @@ HEADERS := include/ada_turbo/prompt_index.hpp
 export OMP_NUM_THREADS := 2
 
 .PHONY: all check check-ftlc check-gcc check-harness check-gpu check-verify check-verify-ftlc
-.PHONY: bench bench-compare bench-gpu bench-verify
+.PHONY: bench bench-compare bench-gpu bench-verify bench-crossover
 
 all: $(BIN)/ada-gcc
 
@@ -66,3 +66,7 @@ bench-gpu: | results
 bench-verify: | results
 	$(PYTHON) benchmarks/gpu.py --positions 1 4 8 16 17 > results/verify.json.tmp
 	mv results/verify.json.tmp results/verify.json
+
+bench-crossover: | results
+	$(PYTHON) benchmarks/crossover.py > results/crossover.json.tmp
+	mv results/crossover.json.tmp results/crossover.json

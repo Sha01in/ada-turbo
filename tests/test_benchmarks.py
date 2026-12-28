@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 import inkling  # noqa: E402
-from summarize import gpu_summary, inkling_summary  # noqa: E402
+from summarize import crossover_summary, gpu_summary, inkling_summary  # noqa: E402
 
 
 class InklingTests(unittest.TestCase):
@@ -127,6 +127,57 @@ class SummaryTests(unittest.TestCase):
         first["rounds"] = 2
         with self.assertRaisesRegex(ValueError, "samples"):
             gpu_summary([first])
+
+    @staticmethod
+    def crossover(gemv, matrix, verify):
+        report = SummaryTests.projection(1, 1)
+        cases = []
+        for i, us in enumerate(verify):
+            samples = {"gemv": [gemv], "matrix": [matrix], "verify_3": [us]}
+            if i <= 1:
+                samples["verify_1"] = [gemv]
+            cases.append({"accepted": i, "samples_us": samples})
+        head = {"dtype": "torch.float16", "rows": 4096, "cols": 4096, "packed_bytes": 8650752,
+                "reference_sha256": "a", "cases": cases}
+        return dict(report, seed=771, starts=[0, 1], widths=[1, 3], source_sha256={"kernel": "a"}, runs=[head])
+
+    def test_crossover_pairs_faster_serial_path_and_requires_sustained_wins(self):
+        # The faster serial path changes across processes. A win at zero
+        # followed by a tie at one in just one process moves the cutoff to two.
+        reports = [self.crossover(2, 9, [1, 2, 1, 1]), self.crossover(9, 4, [1, 2, 2, 2]),
+                   self.crossover(8, 9, [1, 2, 1, 2])]
+        shape = crossover_summary(reports)["shapes"][0]
+        short, long = shape["drafts"]
+        self.assertIsNone(short["first_consistent_win"])
+        self.assertEqual(long["first_consistent_win"], 2)
+        self.assertEqual(long["median_serial_over_verify"], [4, 2, 2, 2])
+        self.assertEqual(long["min_serial_over_verify"], [2, 1, 2, 2])
+        self.assertEqual(long["max_serial_over_verify"], [8, 4, 8, 4])
+        self.assertEqual(shape["median_us_by_process"][1]["verify_1"], [9, 9])
+        self.assertEqual(crossover_summary(reports[1:])["shapes"][0]["drafts"][1]["first_consistent_win"], 0)
+
+    def test_crossover_rejects_invalid_sweeps(self):
+        report = self.crossover(1, 2, [1, 2, 3, 4])
+        for field, value in (("source_sha256", {}), ("seed", 1), ("widths", [3]), ("starts", [1])):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                crossover_summary([report, dict(report, **{field: value})])
+        changed = dict(report["runs"][0], reference_sha256="b")
+        with self.assertRaisesRegex(ValueError, "reference_sha256"):
+            crossover_summary([report, dict(report, runs=[changed])])
+        cases = report["runs"][0]["cases"]
+        cases[0]["samples_us"]["gemv"] = [float("nan")]
+        with self.assertRaisesRegex(ValueError, "samples"):
+            crossover_summary([report])
+        cases[0]["samples_us"]["gemv"] = [1]
+        cases[1]["accepted"] = 2
+        with self.assertRaisesRegex(ValueError, "prefix"):
+            crossover_summary([report])
+        cases[1]["accepted"] = 1
+        del cases[1]["samples_us"]["verify_1"]
+        with self.assertRaisesRegex(ValueError, "implementation"):
+            crossover_summary([report])
+        with self.assertRaises(ValueError):
+            crossover_summary([self.crossover(1, 2, [1, 2, 3])])
 
     def test_answer_identity_and_uncached_natural_stops(self):
         timings = {"predicted_n": 20, "predicted_per_second": 10, "prompt_ms": 100, "cache_n": 0}
