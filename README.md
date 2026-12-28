@@ -70,7 +70,11 @@ The kernel expects offset-binary INT4 weights and one scale per 128 weights. GGU
 
 ## What the measurements show
 
-On a real Inkling function rewrite, adding a JSON view reduced offline replay from 193 simulated steps to 39. On separate synthetic projections at 17 positions, the Ada kernel was 1.94–2.34× as fast as the tested PyTorch packed INT4 operator. At one to four positions the difference was small. [Full results and limitations](benchmarks/RESULTS.md) include the stock llama.cpp runs, controls and numerical error.
+- On an Inkling function rewrite, adding a JSON view reduced offline replay from 193 simulated steps to 39. In llama.cpp, standard decoding produced more tokens per second than `ngram-simple` on all three edits.
+- On synthetic projections at 17 positions, the Ada kernel was 1.94–2.34× as fast as the tested PyTorch packed INT4 operator. At one to four positions the difference was small.
+- [How many draft tokens need to match?](benchmarks/RESULTS.md#draft-acceptance-crossover) With a supplied 16-token draft, one match saved GPU time on a synthetic 32,768-row output head. The 4,096-row head needed three or four. Run [`make bench-crossover`](benchmarks/README.md#draft-acceptance-crossover) to measure the tradeoff on your GPU.
+
+See the [full results and limitations](benchmarks/RESULTS.md) for controls, numerical error and the costs each timer excludes.
 
 ## Origins and license
 

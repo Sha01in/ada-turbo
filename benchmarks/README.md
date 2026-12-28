@@ -146,4 +146,4 @@ Optional replay retokenizes the source, JSON rendering and visible response sepa
 
 ## Recorded data
 
-[baseline.json](baseline.json) and [verification.json](verification.json) identify the source commits used to collect the measurements. Their hashes describe those revisions. The files combine measured fields with manually recorded context such as driver versions, the checkpoint revision, loader diagnostics and separate memory samples. The summary tool never infers those fields.
+[baseline.json](baseline.json), [verification.json](verification.json) and [crossover.json](crossover.json) identify the source commits used to collect the measurements. Their hashes describe those revisions. The files combine measured fields with manually recorded context such as driver versions, the checkpoint revision, loader diagnostics and separate memory samples. The summary tool never infers those fields.

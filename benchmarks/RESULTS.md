@@ -1,6 +1,12 @@
-# RTX 4070 Ti measurements on 27 December 2026
+# RTX 4070 Ti measurements
 
-These measurements cover one shared Windows desktop with Ubuntu under WSL2, an Intel Core i9-9900K and an RTX 4070 Ti. Other applications were active. GPU clocks and power were unconstrained. The [original baseline](baseline.json) at [`c86cc7c`](https://github.com/Sha01in/ada-turbo/tree/c86cc7cdf25d37d137d3b22db6b6aaf61f990a41) covers the byte replay and vector tests. The [follow-up data](verification.json) at [`590ff11`](https://github.com/Sha01in/ada-turbo/tree/590ff11b94db3494eedc3a8fea89c5a0b4a5eed1) covers the matrix tests, live Inkling edits and replay using the checkpoint’s tokenizer. See the [reproduction guide](README.md) for commands.
+These measurements were collected on 27–28 December 2026 UTC on a shared Windows desktop with Ubuntu under WSL2, an Intel Core i9-9900K and an RTX 4070 Ti. Other applications were active. GPU clocks and power were unconstrained. See the [reproduction guide](README.md) for commands.
+
+| Recorded data | Source | Workload |
+| --- | --- | --- |
+| [Baseline](baseline.json) | [`c86cc7c`](https://github.com/Sha01in/ada-turbo/tree/c86cc7cdf25d37d137d3b22db6b6aaf61f990a41) | Byte replay and vector projections |
+| [Verification](verification.json) | [`590ff11`](https://github.com/Sha01in/ada-turbo/tree/590ff11b94db3494eedc3a8fea89c5a0b4a5eed1) | Matrix projections, live Inkling edits and offline replay with the checkpoint’s tokenizer |
+| [Crossover](crossover.json) | [`b215f14`](https://github.com/Sha01in/ada-turbo/tree/b215f140e67392b38b01ba440790d7e526f6f9c1) | Equal-length greedy decoding and draft verification on synthetic output heads |
 
 ## Live Inkling 2 Mini on Windows
 
@@ -29,6 +35,38 @@ The FTLC-built program received each completed visible answer retokenized separa
 | Rewrite | 207 | 193 | 39 | 168 |
 
 These counts describe visible text only. Retokenization may change token boundaries. Measuring a live speedup would require verifying the drafts during decoding, including the cost of maintaining the model’s recurrent state. The FTLC matcher and Ada kernel ran separately from llama.cpp.
+
+## Draft acceptance crossover
+
+How many tokens must match before verifying a draft saves GPU time? For a **16-token draft**, one match was enough on the larger synthetic output head. On the smaller head, four matches left a useful margin in both precisions. Immediate rejection cost extra time in all five runs at this width.
+
+The [experiment](README.md#draft-acceptance-crossover) uses a generated embedding table and one INT4 projection with 4,096 input columns. It reuses the same weights for every step. The packed weights and scales occupy 8.25 MiB or 66 MiB, on opposite sides of the card’s 48 MiB L2 capacity. We did not measure cache hits. Each path must produce identical greedy tokens, including the correction or bonus.
+
+The table gives the **fewest matching draft tokens** for which verification beat both serial paths in every process at that count and all larger counts up to the draft width. Each column includes one additional projection for the bonus. For example, widths 7 and 8 evaluate 8 and 9 positions respectively.
+
+| Output rows | Precision | Width 4 | Width 7 | Width 8 | Width 15 | Width 16 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 4,096 | FP16 | 2 | 3 | 4 | 4 | 4 |
+| 4,096 | BF16 | 2 | 3 | 3 | 4 | 3 |
+| 32,768 | FP16 | 1 | 1 | 1 | 1 | 1 |
+| 32,768 | BF16 | 1 | 1 | 1 | 1 | 1 |
+
+For width 16, the table below shows **GPU time saved per verification step**. For each process we subtracted the verification median from the faster of the two serial medians. Each entry is the median of those five differences. Negative values mean verification took longer.
+
+| Output rows | Precision | No matches | 1 match | 2 matches | 3 matches | 4 matches |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 4,096 | FP16 | −31.43 µs | −20.03 µs | −9.89 µs | −0.62 µs | +8.74 µs |
+| 4,096 | BF16 | −27.58 µs | −17.62 µs | −10.04 µs | +1.91 µs | +11.12 µs |
+| 32,768 | FP16 | −19.02 µs | +140.16 µs | +418.18 µs | +759.40 µs | +1,017.14 µs |
+| 32,768 | BF16 | −23.65 µs | +138.07 µs | +455.87 µs | +793.94 µs | +1,045.26 µs |
+
+Three matches on the small BF16 head saved just 0.04–4.04 µs across processes. At four matches the smallest saving was 7.78 µs for BF16 and 6.58 µs for FP16. Even a small proposal or synchronization cost could erase the narrower win. These measurements do not establish an advantage for width 16 over 15.
+
+Serial time per token varied with graph length. As a sensitivity check, replacing the measured serial chain with the single-token median multiplied by the committed length would predict a two-match crossover for width 16 on the small FP16 head. The measured chain needed four. On the large head both methods gave one match. Avoid extrapolating long-chain ratios from this shared desktop to a model.
+
+Five processes each timed 60 CUDA-event rounds after six warmups per case, varying launch order. Each graph ran four starting IDs in sequence. Timings include embedding lookup, projection, argmax and, for drafts, the greedy acceptance check. Drafts were already on the GPU. No proposer, attention, recurrent state, cache rollback, host transfers or model serving ran inside the timer.
+
+The benchmark bodies took 73.82–85.42 seconds of wall time and 73.46–85.04 seconds of CPU time per process, excluding Python imports. Peak PyTorch allocation was 450 MiB. Maximum process RSS was about 811 MiB.
 
 ## Synthetic prompt replay with byte IDs
 
